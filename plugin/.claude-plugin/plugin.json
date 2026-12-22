@@ -1,0 +1,8 @@
+{
+  "name": "sz",
+  "description": "Studio Zero on Claude Code: a lifecycle file says what is made and what has to be true of it, the model decides how, and one command and one hook keep whether each blocking line was seen true of the current version by someone other than its maker. /sz:run <lifecycle> <request>.",
+  "version": "0.3.0",
+  "author": { "name": "Studio Zero" },
+  "license": "MIT",
+  "keywords": ["lifecycle", "harness", "gate", "claude-code"]
+}

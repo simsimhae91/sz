@@ -1,0 +1,7 @@
+{
+  "name": "sz",
+  "version": "0.3.0",
+  "description": "Studio Zero: work under a lifecycle file (what is made, what must be true), with sz as the gate.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json"
+}

@@ -1,0 +1,12 @@
+{
+  "name": "studio-zero",
+  "private": true,
+  "license": "MIT",
+  "version": "0.3.0",
+  "description": "Studio Zero: the sz plugin, a lifecycle engine for Claude Code",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test \"plugin/test/*.test.mjs\""
+  }
+}
