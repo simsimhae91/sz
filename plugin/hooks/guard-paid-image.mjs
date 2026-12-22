@@ -11,6 +11,7 @@ import { inProject } from './shell.mjs';
 try {
   if (process.env.SZ_PAID_IMAGES === '1') process.exit(0);
   let input = '';
+  process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
   const call = JSON.parse(input);
   const cwd = call?.cwd ?? process.cwd();

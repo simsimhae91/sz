@@ -249,6 +249,7 @@ async function set(env, words) {
   if (process.stdin.isTTY) throw new KeysError(`거절: 값은 클립보드에서 표준 입력으로 받습니다. 값을 직접 치지 않습니다. 이 줄을 쓰세요: ${storeLine(id)}`);
   if (env.SZ_KEYS_SECURITY) process.stderr.write(`sz-keys: SZ_KEYS_SECURITY 에 적힌 다른 security 를 씁니다: ${env.SZ_KEYS_SECURITY}\n`);
   let raw = '';
+  process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
   const value = raw.replace(/\r?\n$/, '');
   if (value.trim() === '') throw new KeysError(`거절: 들어온 값이 없습니다. 아무것도 넣지 않았습니다. 키 값을 복사했는지 보고 같은 줄을 다시 실행하세요. 이 세션의 명령 샌드박스가 클립보드를 막았을 수 있습니다: 그때는 같은 순서로 터미널 앱에서 합니다.`);

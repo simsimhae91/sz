@@ -1201,6 +1201,18 @@ test('a very long message is kept whole and shown cut short, with where the whol
   here.done();
 });
 
+test('a message that reaches the hook in several pieces is kept letter for letter', () => {
+  const here = project(THING);
+  // Three bytes a letter and far past one pipe read, so a piece ends in the middle of a letter.
+  const long = '가나다라마바사아자차'.repeat(20000);
+  here.owner(long);
+  here.sz('start', 'shelf/thing.md');
+  const kept = here.view().words[0].text;
+  assert.equal(kept.split('\uFFFD').length - 1, 0, 'no letter is broken');
+  assert.ok(kept === long, 'and all of it is there');
+  here.done();
+});
+
 test('the engine names no domain: its code holds no word of any lifecycle it will ever run', () => {
   const words = /product|prototype|brief|game|novel|video|marketing|world|concept|document|improve|release|worth|제품|시안|브리프|게임|소설|영상|마케팅|세계관|컨셉|문서/i;
   for (const file of ['engine/core.mjs', 'engine/cli.mjs', 'engine/verdict.mjs', 'engine/judge.mjs', 'hooks/gate.mjs', 'bin/sz']) {

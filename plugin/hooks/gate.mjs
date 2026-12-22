@@ -305,6 +305,8 @@ function stop(call) {
 
 async function main() {
   let input = '';
+  // A letter can be cut between two pieces; decoded piece by piece it would be lost.
+  process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
   const call = JSON.parse(input);
   const event = call.hook_event_name;

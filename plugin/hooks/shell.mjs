@@ -34,6 +34,7 @@ function asLine(command) {
  */
 export async function readCommand({ tell = false } = {}) {
   let input = '';
+  process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) input += chunk;
   let call;
   try {
