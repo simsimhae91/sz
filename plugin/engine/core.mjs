@@ -330,9 +330,27 @@ function readSha(path) {
   return inside;
 }
 
+// `sz judge` empties env files in the copy it gives the judge (engine/judge.mjs) and names here what was in them, by
+// hash, so that the version the judge sees is the version of the real project. Heeded only inside such a copy.
+export const WITHHELD_ENV = 'SZ_WITHHELD';
+let withheld;
+function withheldIn(root) {
+  if (withheld === undefined) {
+    try {
+      const { dir, files } = JSON.parse(process.env[WITHHELD_ENV]);
+      withheld = /[\\/]\.?sz-judge-[^\\/]+[\\/]work$/.test(dir) ? { dir: real(dir), files } : null;
+    } catch {
+      withheld = null;
+    }
+  }
+  return withheld && withheld.dir === real(root) ? withheld.files : null;
+}
+export const shaOf = (path) => readSha(path);
+
 /** One hash for a set of files (their paths and what is in them), and each file's own. */
 export function versionOf(root, files, memo) {
-  const each = new Map(files.map((file) => [file, shaOfFile(join(root, file), memo)]));
+  const held = withheldIn(root);
+  const each = new Map(files.map((file) => [file, held?.[file] ?? shaOfFile(join(root, file), memo)]));
   if (files.length === 0) return { hash: 'none', each };
   const all = createHash('sha256');
   for (const [file, inside] of each) all.update(`${file}\0${inside}\n`);

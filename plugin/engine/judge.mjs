@@ -4,12 +4,12 @@
 // and the engine writes the parsed verdict back into the real ledger through the shared validator.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ASKED, CANNOT, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
+import { ASKED, CANNOT, WITHHELD_ENV, shaOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from './notify.mjs';
 import { readVerdict, recordVerdict } from './verdict.mjs';
 import { CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
@@ -108,6 +108,29 @@ function timeLimit(env) {
   return Number.isInteger(given) && given > 0 ? given : TIMEOUT_MS;
 }
 
+// Files that hold a project's secrets by convention. Templates are written to be shared and stay as they are.
+const isEnvFile = (name) => /^(\.env(\..+)?|.+\.env|\.envrc|\.dev\.vars(\..+)?)$/.test(name) && !/\.(example|sample|template|dist)$/.test(name);
+
+/** Empties every env file in the copy and returns what each held, by hash. `.git` and `node_modules` are not entered. */
+function emptyEnvFiles(copyDir) {
+  const held = {};
+  const enter = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git' && entry.name !== 'node_modules') enter(path);
+      } else if (isEnvFile(entry.name) && !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+        held[relative(copyDir, path)] = shaOf(path);
+        // Removed first: a link would otherwise empty the file it points at, outside the copy.
+        rmSync(path, { force: true });
+        writeFileSync(path, '');
+      }
+    }
+  };
+  enter(copyDir);
+  return held;
+}
+
 /** Creates an isolated copy of `root`, preferring APFS copy-on-write on the same volume. */
 function makeCopy(root, env) {
   const realRoot = realpathSync(root);
@@ -135,8 +158,15 @@ function makeCopy(root, env) {
     rmSync(stage, { recursive: true, force: true });
     throw new Error(`임시 사본을 만들지 못했다: ${(cp.stderr || cp.error?.message || '').trim()}`);
   }
+  let held;
+  try {
+    held = emptyEnvFiles(copyDir);
+  } catch (err) {
+    rmSync(stage, { recursive: true, force: true });
+    throw new Error(`사본에서 env 파일을 비우지 못해 판정을 실행하지 않았다: ${err.message}`);
+  }
   mkdirSync(scratchDir, { recursive: true });
-  return { stage, copyDir, scratchDir, lastMsgFile: join(stage, 'last.md') };
+  return { stage, held, copyDir, scratchDir, lastMsgFile: join(stage, 'last.md') };
 }
 
 const clip = (text, max) => {
@@ -204,7 +234,7 @@ function priorFailSection(ids, view) {
   return lines.join('\n');
 }
 
-export function promptFor(ids, view) {
+export function promptFor(ids, view, held = []) {
   const body = readFileSync(JUDGE_MD_PATH, 'utf8').replace(/^---[\s\S]*?---\r?\n/, '').trim();
   const label = ids.length === 1 ? 'this line id' : 'these line ids';
   const focus = priorFailSection(ids, view);
@@ -214,6 +244,7 @@ export function promptFor(ids, view) {
     `Look at ${label} only: ${ids.join(', ')}`,
     ...(focus ? [focus] : []),
     'You are already running inside an isolated disposable copy of the project; nothing you write here changes the real project, so do not copy the whole project again. Put any extra scratch files, screenshots, or notes under `$TMPDIR` (never hardcoded `/tmp` or `/private/tmp`); everything under this run directory is removed automatically when you finish.',
+    ...(held.length > 0 ? [`These env files were emptied on purpose in this copy, because they may hold secrets: ${held.join(', ')}. Their being empty is not a finding, and you do not look for their contents elsewhere. If a line cannot be looked at without them, its result is \`cannot\`, saying so.`] : []),
   ].join('\n\n') + '\n';
 }
 
@@ -326,7 +357,9 @@ export async function judge(argv, env = process.env) {
       marker.remove();
     };
     const targetIds = targets.map((line) => line.id);
-    const prompt = promptFor(targetIds, view);
+    const held = Object.keys(staged.held);
+    if (held.length > 0) warn(`판정자의 사본에서 비운 파일: ${held.join(', ')} (원본은 그대로다)`);
+    const prompt = promptFor(targetIds, view, held);
     const began = new Date().toISOString();
     const started = Date.now();
     let ran;
@@ -347,7 +380,7 @@ export async function judge(argv, env = process.env) {
         '-o', staged.lastMsgFile,
         '-',
       ];
-      const judgeEnv = { ...runEnv, TMPDIR: staged.scratchDir, TMP: staged.scratchDir, TEMP: staged.scratchDir };
+      const judgeEnv = { ...runEnv, TMPDIR: staged.scratchDir, TMP: staged.scratchDir, TEMP: staged.scratchDir, [WITHHELD_ENV]: JSON.stringify({ dir: staged.copyDir, files: staged.held }) };
       codexOwnsSignals = true;
       ran = await runCodex(bin, args, { cwd: staged.copyDir, input: prompt, env: judgeEnv, timeoutMs: limit, cleanup, outputLimit: OUTPUT_LIMIT });
       codexOwnsSignals = false;

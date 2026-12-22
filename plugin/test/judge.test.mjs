@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -57,6 +57,12 @@ if (args[0] === 'login') {
 const say = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
 say({ type: 'thread.started', thread_id: 'thread-1' });
 if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
+if (OPTS.probe) {
+  const { spawnSync } = await import('node:child_process');
+  const held = Object.fromEntries(OPTS.probe.map((file) => [file, existsSync(join(copyDir, file)) ? readFileSync(join(copyDir, file), 'utf8') : null]));
+  const status = spawnSync('sz', ['status', 'make.m2'], { cwd: copyDir, encoding: 'utf8' });
+  appendFileSync(${JSON.stringify(record)}, JSON.stringify({ held, status: status.stdout + status.stderr }) + '\\n');
+}
 // Mutate a file inside the temporary copy to prove the real project stays untouched.
 if (copyDir && existsSync(join(copyDir, 'out', 'a.txt'))) {
   writeFileSync(join(copyDir, 'out', 'a.txt'), 'mutated-by-judge');
@@ -797,6 +803,51 @@ must:
     assert.equal(namedRun.code, 0, namedRun.text);
     assert.doesNotMatch(namedRun.err, /확인 못 함\(cannot\)이라 제외한 줄/);
     assert.equal(p.view().status, 'closed');
+  } finally {
+    p.done();
+  }
+});
+
+test('env files reach the judge empty, the version stays that of the real project, and templates are left as they are', async () => {
+  const p = setup();
+  try {
+    const secret = {
+      'out/.env': 'DB_PASSWORD=real-1\n',
+      '.env': 'API=real-2\n',
+      'app/.env.local': 'API=real-3\n',
+      'app/prod.env': 'API=real-4\n',
+      '.envrc': 'export API=real-5\n',
+      '.dev.vars': 'API=real-6\n',
+    };
+    for (const [file, text] of Object.entries(secret)) p.write(file, text);
+    p.write('.env.example', 'API=\n# fill me\n');
+    writeFileSync(join(p.root, 'shared-secrets'), 'API=real-7\n');
+    symlinkSync(join(p.root, 'shared-secrets'), join(p.project, '.env.shared'));
+
+    // out/.env is among the files the line looks at, so its content is part of the version.
+    const at = p.line('make.m2').hash;
+    const codex = fakeCodex(p.root, 'ok', {
+      probe: [...Object.keys(secret), '.env.shared', '.env.example'],
+      verdict: { sz: 'verdict', lines: [{ id: 'make.m2', at, result: 'pass', why: '봤다', findings: [] }] },
+    });
+    const run = await p.szJudge(codex.bin, ['make.m2']);
+    assert.equal(run.code, 0, run.text);
+
+    const probe = codex.calls().find((call) => call.held);
+    for (const file of [...Object.keys(secret), '.env.shared']) assert.equal(probe.held[file], '', `${file} is empty in the copy`);
+    assert.equal(probe.held['.env.example'], 'API=\n# fill me\n');
+    assert.ok(probe.status.includes(`@${at}`), `the judge sees the real version @${at}:\n${probe.status}`);
+
+    const exec = codex.calls().find((call) => call.args?.[0] === 'exec');
+    assert.match(exec.input, /emptied on purpose[^\n]*out\/\.env/);
+    assert.match(run.text, /비운 파일[^\n]*\.env/);
+    assert.doesNotMatch(exec.input + run.text, /real-\d/);
+
+    for (const [file, text] of Object.entries(secret)) assert.equal(readFileSync(join(p.project, file), 'utf8'), text, `${file} is untouched`);
+    assert.equal(readFileSync(join(p.root, 'shared-secrets'), 'utf8'), 'API=real-7\n', 'what a link points at is untouched');
+    const row = p.ledger().findLast((r) => r.type === 'result' && r.id === 'make.m2');
+    assert.equal(row.result, 'pass');
+    assert.equal(row.late, undefined);
   } finally {
     p.done();
   }
