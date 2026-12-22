@@ -109,7 +109,11 @@ function timeLimit(env) {
 }
 
 // Files that hold a project's secrets by convention. Templates are written to be shared and stay as they are.
-const isEnvFile = (name) => /^(\.env(\..+)?|.+\.env|\.envrc|\.dev\.vars(\..+)?)$/.test(name) && !/\.(example|sample|template|dist)$/.test(name);
+const ENV_FILE = /^(\.env(\..+)?|.+\.env(\..+)?|\.envrc(\..+)?|\.dev\.vars(\..+)?|\.flaskenv)$/i;
+const ENV_TEMPLATE = /\.(example|sample|template|dist)$/i;
+// `config.env.ts`, `process.env.d.ts`, `setup.env.md`: named after env, but the work itself. (`.env.js` does hold values.)
+const ENV_SOURCE = /^[^.].*\.env\.(.+\.)?([cm]?[jt]sx?|vue|svelte|py|rb|php|go|rs|java|kt|swift|cs|mdx?|html?|css)$/i;
+const isEnvFile = (name) => ENV_FILE.test(name) && !ENV_TEMPLATE.test(name) && !ENV_SOURCE.test(name);
 
 /** Empties every env file in the copy and returns what each held, by hash. `.git` and `node_modules` are not entered. */
 function emptyEnvFiles(copyDir) {

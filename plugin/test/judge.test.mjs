@@ -818,16 +818,24 @@ test('env files reach the judge empty, the version stays that of the real projec
       'app/prod.env': 'API=real-4\n',
       '.envrc': 'export API=real-5\n',
       '.dev.vars': 'API=real-6\n',
+      'out/prod.env': 'API=real-8\n',
+      '.envrc.local': 'export API=real-9\n',
+      'app/prod.env.local': 'API=real-10\n',
+      '.flaskenv': 'API=real-11\n',
+      'upper/.ENV': 'API=real-12\n',
     };
     for (const [file, text] of Object.entries(secret)) p.write(file, text);
     p.write('.env.example', 'API=\n# fill me\n');
+    // Source and prose with `.env.` in the name are the work itself: emptied, they would be judged as missing.
+    const kept = { 'app/config.env.ts': 'export const port = 1;\n', 'types/process.env.d.ts': 'declare const x: 1;\n', 'docs/setup.env.md': '# how\n' };
+    for (const [file, text] of Object.entries(kept)) p.write(file, text);
     writeFileSync(join(p.root, 'shared-secrets'), 'API=real-7\n');
     symlinkSync(join(p.root, 'shared-secrets'), join(p.project, '.env.shared'));
 
-    // out/.env is among the files the line looks at, so its content is part of the version.
+    // out/prod.env is among the files the line looks at (`out/**` leaves dotfiles out), so its content is part of the version.
     const at = p.line('make.m2').hash;
     const codex = fakeCodex(p.root, 'ok', {
-      probe: [...Object.keys(secret), '.env.shared', '.env.example'],
+      probe: [...Object.keys(secret), '.env.shared', '.env.example', ...Object.keys(kept)],
       verdict: { sz: 'verdict', lines: [{ id: 'make.m2', at, result: 'pass', why: '봤다', findings: [] }] },
     });
     const run = await p.szJudge(codex.bin, ['make.m2']);
@@ -836,6 +844,7 @@ test('env files reach the judge empty, the version stays that of the real projec
     const probe = codex.calls().find((call) => call.held);
     for (const file of [...Object.keys(secret), '.env.shared']) assert.equal(probe.held[file], '', `${file} is empty in the copy`);
     assert.equal(probe.held['.env.example'], 'API=\n# fill me\n');
+    for (const [file, text] of Object.entries(kept)) assert.equal(probe.held[file], text, `${file} stays as it is`);
     assert.ok(probe.status.includes(`@${at}`), `the judge sees the real version @${at}:\n${probe.status}`);
 
     const exec = codex.calls().find((call) => call.args?.[0] === 'exec');
