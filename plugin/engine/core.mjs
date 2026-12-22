@@ -16,6 +16,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+// Node 22 before 22.17 warns on stderr the first time fs.globSync runs, and whoever runs a hook takes stderr as a
+// failure. Only that one warning is kept out; every other goes on as it was.
+const emitWarning = process.emitWarning;
+process.emitWarning = (warning, ...rest) => {
+  if (!/^globSync is an experimental feature/.test(String(warning?.message ?? warning))) emitWarning.call(process, warning, ...rest);
+};
+
 const KINDS = ['check', 'judge', 'ask'];
 export const ASKED = { id: 'asked', key: 'asked', kind: 'judge', text: '주인이 이번 일에 맡긴 것이 작업물에 다 있다' };
 export const MUSTS = { id: 'musts', key: 'musts', kind: 'ask', text: '필수 목록이 주인이 마지막으로 확인한 것과 같다' };

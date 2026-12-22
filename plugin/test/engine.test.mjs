@@ -2435,3 +2435,14 @@ test('a check whose command holds a NUL is told as one that could not be looked 
   assert.equal(p.line('build.m1').state, 'cannot');
   p.done();
 });
+
+test('the engine keeps the globSync warning of early Node 22 off stderr, and no other warning', () => {
+  const core = new URL('../engine/core.mjs', import.meta.url).href;
+  const script = `await import(${JSON.stringify(core)});
+process.emitWarning('globSync is an experimental feature and might change at any time', 'ExperimentalWarning');
+process.emitWarning('something else', 'DeprecationWarning');`;
+  const ran = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.doesNotMatch(ran.stderr, /globSync/);
+  assert.match(ran.stderr, /DeprecationWarning: something else/);
+});
