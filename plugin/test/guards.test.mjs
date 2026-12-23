@@ -242,6 +242,9 @@ test('guard-others refuses a process picked by its port with fuser or a kept lso
 // Seen by a reviewer 2026-12-23: letting a session end its own children let it end everybody's, because the parent of
 // an app, and of a server whose session has ended, is process 1.
 test('guard-others lets the children of a process be ended by its id, and not those of a looked-up one', () => {
-  for (const command of ['pkill -P 1', 'pkill -P 1 -f vite', 'sudo pkill -P 1', 'pkill -P 0', 'pkill -TERM -P 1', 'pkill -P $PPID', 'pkill -P ${PPID}', 'pkill -P $(pgrep -f vite)', 'pkill -P 1,4242', 'pid=$(pgrep -f vite); pkill -P $pid', 'pid=$(lsof -ti :3000); pkill -P $pid']) assert.equal(guard('guard-others', bash(command)).code, 2, command);
-  for (const command of ['pkill -P 4242', 'pkill -P $$', 'pkill -TERM -P $pid', 'pkill -P ${pid}; kill $pid', 'pkill -P 12 -f vite']) assert.equal(guard('guard-others', bash(command)).code, 0, command);
+  for (const command of ['pkill -P 1', 'pkill -P 1 -f vite', 'sudo pkill -P 1', 'pkill -P 0', 'pkill -TERM -P 1', 'pkill -P $PPID', 'pkill -P ${PPID}', 'pkill -P $(pgrep -f vite)', 'pkill -P 1,4242', 'pid=$(pgrep -f vite); pkill -P $pid', 'pid=$(lsof -ti :3000); pkill -P $pid',
+    'pid=$(ps -o ppid= -p $$); pkill -P $pid', 'pid=1; pkill -P $pid', 'P=$PPID; pkill -P $P', 'pkill -P 1 -P 4242', 'pkill -P1 -P 4242', 'pkill -v -P 4242', 'pkill -P', 'pgrep vite | xargs pkill -P', 'for p in $(pgrep vite); do pkill -P $p; done',
+    'kill $(pgrep -P 1)', 'kill $(pgrep -P $PPID)', 'pgrep -P 1 | xargs kill', 'kill -9 $(pgrep -P $(pgrep -f vite))']) assert.equal(guard('guard-others', bash(command)).code, 2, command);
+  for (const command of ['pkill -P 4242', 'pkill -P $$', 'pkill -TERM -P $pid', 'pkill -P ${pid}; kill $pid', 'pkill -P 12 -f vite',
+    'pkill -P "$pid"', 'pkill -P "${pid}"', 'pkill -P $!', 'node server.js & pid=$!; pkill -P $pid', '(pkill -P $pid)', '(cd app && pkill -P 4242)', 'pkill -P $pid>/dev/null 2>&1', 'kill $(pgrep -P $$)', 'kill $(pgrep -P $pid) $pid']) assert.equal(guard('guard-others', bash(command)).code, 0, command);
 });

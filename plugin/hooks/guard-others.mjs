@@ -24,22 +24,38 @@ if (standalone && (/[;|&<>`\r\n]/.test(command) || /\$\(/.test(command))) {
   process.exit(2);
 }
 
-const text = runs(command);
+// What stands in quotes is taken for words and dropped, so an id in quotes is read as the id it is.
+const text = runs(command.replace(/(\s-P\s*)"(\$\w+|\$\{\w+\}|\$\$|\$!|\d+)"/g, '$1$2'));
 // What a kill can be fed: everything up to the last one. What comes after it only looks.
 const fed = /^[\s\S]*\bp?kill\b(?:[^;&|\n]|\|(?!\|))*/.exec(text)?.[0] ?? '';
 
 // Where a command word stands: the start of the line or of a command after a separator, a substitution, or a loop's body.
 const AT = '(^|[;&|(`\\n]|\\$\\(|\\b(do|then|else|eval)\\s|\\s-\\w*c\\s)\\s*(sudo\\s+)?';
 /**
+ * `-P <id>` of pkill and pgrep: the children of one process, which are what it started. Of process 1 they are every app,
+ * and every server whose session has ended; of a parent they are the owner's own session. So the id is one, written
+ * down, this shell's, or in a variable, and a variable this command fills holds what this command started.
+ */
+function ownChildren(args, line) {
+  if (/\s(-[a-zA-Z]*v[a-zA-Z]*|--inverse)(\s|$)/.test(args)) return false;
+  const ids = [...args.matchAll(/\s-P\s*(\S*)/g)].map((found) => found[1]);
+  const id = ids.length === 1 ? /^(?:[2-9]|[1-9]\d+|\$\$|\$!|\$(\w+)|\$\{(\w+)\})$/.exec(ids[0]) : null;
+  if (!id) return false;
+  const name = id[1] ?? id[2];
+  if (name === undefined) return true;
+  return name !== 'PPID' && [...line.matchAll(new RegExp(`(?:^|[\\s;&|(])${name}=(\\S*)`, 'g'))].every(([, value]) => /^(\$!|\$\$|[2-9]|[1-9]\d+)$/.test(value.replace(/[;&|)].*$/, '')));
+}
+const pkills = (line) => [...line.matchAll(new RegExp(`${START}(sudo\\s+)?pkill\\b([^;&|\\n)>]*)`, 'g'))].some((found) => !ownChildren(found.at(-1), line));
+/**
  * Process ids picked out by a name or a pattern (pgrep, pidof, or a listing of every process by ps or jps) in a
  * command that also kills: piped to it, put inside it, or kept in a variable or a file it reads. A pkill by another
- * way. A pgrep of this shell's own children (`-P`) and a ps of one process id pick nothing by name.
+ * way. A pgrep of the children (`-P`) of what this work started and a ps of one process id pick nothing by name.
  */
 function byName(line) {
   if (!new RegExp(`${AT}p?kill\\b|\\bxargs\\b[^;&|\\n]*\\bkill\\b`).test(line)) return false;
   for (const [, , , , tool, args] of line.matchAll(new RegExp(`${AT}(pgrep|pidof|ps|jps)\\b([^;&|\\n)\`]*)`, 'g'))) {
     if (tool === 'pidof') return true;
-    if (tool === 'pgrep' && !/(^|\s)-P\s/.test(args)) return true;
+    if (tool === 'pgrep' && !ownChildren(args, line)) return true;
     if ((tool === 'ps' || tool === 'jps') && !/(^|\s)(-\w*[pq]\b|--pid\b|\d+(\s|$)|\$\{?\w+\}?(\s|$))/.test(args)) return true;
   }
   return false;
@@ -49,12 +65,9 @@ function byName(line) {
  * session started is the session itself.
  */
 const PARENT = new RegExp(`${AT}kill\\b[^;&|\\n]*\\$\\{?PPID\\b`);
-const parentOf = (line) => PARENT.test(line) || (/\bkill\b/.test(line) && new RegExp(`${AT}ps\\b[^;&|\\n)\`]*\\s-o\\s*ppid=?(?![\\w,])`).test(line));
-// `pkill -P <id>`: the children of one process, which are what it started. Of process 1 they are every app, and every
-// server whose session has ended.
-const CHILDREN = '[^;&|\\n]*\\s-P\\s+([2-9]|[1-9]\\d+|\\$\\$|\\$(?!\\{?PPID\\b)(\\w+|\\{\\w+\\}))(\\s|[;&|]|$)';
+const parentOf = (line) => PARENT.test(line) || (/\bp?kill\b/.test(line) && new RegExp(`${AT}ps\\b[^;&|\\n)\`]*\\s-o\\s*ppid=?(?![\\w,])`).test(line));
 const which = [
-  [new RegExp(`${START}(sudo\\s+)?(pkill(?!${CHILDREN})|killall)\\b`), 'every process a name or a pattern fits'],
+  [new RegExp(`${START}(sudo\\s+)?killall\\b`), 'every process a name or a pattern fits'],
   [/\bkill\b[^;&\n]*(\$\(|`)\s*(sudo\s+)?fuser\b/, 'whatever is listening on a port'],
   [/\blsof\b[^;\n]*\|[^;\n]*\bkill\b/, 'whatever is listening on a port'],
   [/\bkill\b[^;\n]*(\$\(|`)\s*lsof\b/, 'whatever is listening on a port'],
@@ -65,7 +78,7 @@ const which = [
   [/\bdocker\s+(system|container|volume|network|image|builder)\s+prune\b/, 'everything Docker holds on this machine that is not in use right now'],
   [/\bsimctl\s+(shutdown|erase|delete)\s+all\b/, 'every simulator on this machine'],
 ].find(([pattern]) => pattern.test(text))?.[1]
-  ?? (byName(fed) ? 'every process a name or a pattern fits' : null)
+  ?? (pkills(text) || byName(fed) ? 'every process a name or a pattern fits' : null)
   ?? (parentOf(fed) ? "the parent of a process, which is often the owner's own session" : null)
   // The ids `lsof -t` prints, handed to a kill later in the same command.
   ?? (/\blsof\b[^;&|\n]*\s-[a-hj-su-zA-Z]*t|(\$\(|`)\s*(sudo\s+)?lsof\b[^;&|\n]*\s-\w*i/.test(fed) ? 'whatever is listening on a port' : null);
