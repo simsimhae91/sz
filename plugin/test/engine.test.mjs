@@ -2667,6 +2667,10 @@ test('a path names what is there under that name, whatever a glob would read in 
   p.write('app/plain/page.tsx', 'fine');
   assert.deepEqual(filesOf(p.root, ['app/[id]/page.tsx']), ['app/[id]/page.tsx']);
   assert.deepEqual(filesOf(p.root, ['app/[id]/**']), ['app/[id]/page.tsx']);
+  for (const name of ['Go!.md', '!first.md', '#one.md', 'wow!(1).md', 'a+(b).md', '{x}.md', 'what?.md', 'a b.md', '[.md']) {
+    p.write(`out/${name}`, 'x');
+    assert.deepEqual(filesOf(p.root, [`out/${name}`]), [`out/${name}`]);
+  }
   assert.deepEqual(filesOf(p.root, ['app/*']), ['app/[id]/page.tsx', 'app/plain/page.tsx']);
   p.sz('gate');
   assert.equal(p.line('must.1').state, 'pass');

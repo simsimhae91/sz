@@ -235,7 +235,7 @@ function named(root, pattern, memo, kept) {
   const left = pattern.split('/').filter((part) => part !== '.' && part !== '');
   while (left.length > 0 && left[0] !== '..' && existsSync(join(from, left[0])) && statSync(join(from, left[0])).isDirectory()) from = join(from, left.shift());
   if (pattern !== '' && left.length === 0) left.push('**');
-  if (left.length === 1 && existsSync(join(from, left[0]))) left[0] = left[0].replace(/[[\]{}*?!]/g, '[$&]');
+  if (left.length === 1 && existsSync(join(from, left[0]))) left[0] = left[0].replace(/[[\]{}*?(]/g, '[$&]');
   const rest = left.join('/');
   for (const entry of globSync(rest, { cwd: from, withFileTypes: true, exclude: skip })) {
     const rel = at(entry);
