@@ -2685,3 +2685,13 @@ test('a stage that names the whole folder as . blocks as one that names it as **
     p.done();
   }
 });
+
+test('what the head of a lifecycle cannot hold is refused, and so is a second artifact: or on:', () => {
+  const errors = (text) => parse(text).errors.map((error) => `${error.line}: ${error.message}`);
+  const stage = '## a\ngoal: x\nartifact: y';
+  assert.match(errors(`# t\n설명\nmust:\n- check: true\n${stage}`)[0] ?? 'no error', /^3: /);
+  assert.match(errors(`# t\n설명\n- check: true\n${stage}`)[0] ?? 'no error', /^3: /);
+  assert.match(errors(`# t\n${stage}\nartifact: z`)[0] ?? 'no error', /^5: .*artifact/);
+  assert.match(errors(`# t\n${stage}\nmust:\n- check: true\n  on: b\n  on: c`)[0] ?? 'no error', /^8: .*on:/);
+  assert.deepEqual(errors(`# t\n설명 한 줄\n둘째 줄\nruns: 없음\n${stage}`), [], 'prose in the head is prose');
+});

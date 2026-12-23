@@ -91,6 +91,7 @@ export function parse(text) {
     }
     if (block === null) {
       if ((found = /^runs:\s*(.*)$/.exec(row))) life.runs = found[1].trim();
+      else if (/^\s*(- \w+:|(goal|artifact|refs|must|done|on):)/.test(row)) wrong(at, `이 줄은 단계나 ## must 아래에 온다: ${row.trim().slice(0, 60)}`);
       else if (!life.about) life.about = row.trim();
       return;
     }
@@ -105,6 +106,7 @@ export function parse(text) {
     }
     if ((found = /^\s+on:\s*(.*)$/.exec(row))) {
       if (!last) return wrong(at, 'on: 은 조건 줄 바로 아래에 온다');
+      if (last.on) wrong(at, '한 조건에 on: 이 두 번 있다. 쉼표로 이어 한 줄에 쓴다');
       last.on = splitList(found[1]);
       if (last.on.length === 0) wrong(at, 'on: 뒤가 비어 있다');
       return;
@@ -119,7 +121,10 @@ export function parse(text) {
       } else if (key === 'goal') {
         if (block.goal) wrong(at, 'goal 이 두 번 있다');
         block.goal = value.trim();
-      } else block[key] = splitList(value);
+      } else {
+        if (block[key].length > 0) wrong(at, `${key} 이 두 번 있다. 쉼표로 이어 한 줄에 쓴다`);
+        block[key] = splitList(value);
+      }
       return;
     }
     wrong(at, `읽을 수 없는 줄: ${row.trim().slice(0, 60)}`);
