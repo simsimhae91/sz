@@ -152,6 +152,14 @@ export function codexWords(out) {
   return (failed || (!completed && error) || said || loose.join('\n').slice(-600)).trim();
 }
 
+/** Every process under this one. Codex starts each command in a session of its own, out of reach of a signal to codex's group. */
+function under(pid) {
+  const rows = (spawnSync('/bin/ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout ?? '').split('\n').map((row) => row.trim().split(/\s+/).map(Number));
+  const found = [pid];
+  for (const one of found) for (const [id, parent] of rows) if (parent === one) found.push(id);
+  return found.slice(1);
+}
+
 /** What ends each codex run still going; on ctrl-c or a stopped background task, codex must not keep spending. */
 const running = new Set();
 const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -167,6 +175,7 @@ export function runCodex(bin, argv, { cwd, input, env, timeoutMs, cleanup, outpu
     let settled = false;
     let child;
     const killTree = () => {
+      const commands = child.exitCode === null && child.signalCode === null ? under(child.pid) : [];
       try {
         process.kill(-child.pid, 'SIGKILL');
       } catch {
@@ -174,6 +183,13 @@ export function runCodex(bin, argv, { cwd, input, env, timeoutMs, cleanup, outpu
           child.kill('SIGKILL');
         } catch {
           // Gone already.
+        }
+      }
+      for (const id of commands) {
+        try {
+          process.kill(id, 'SIGKILL');
+        } catch {
+          // Gone with its group.
         }
       }
     };

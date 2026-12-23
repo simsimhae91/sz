@@ -665,3 +665,34 @@ test('codex home denied with EPERM (as the command sandbox does): exit 3, codex 
     p.done();
   }
 });
+
+test('a run past its time limit takes the commands codex started with it, each in a session of its own', async () => {
+  const p = place();
+  const bin = join(p.root, 'bin');
+  const pid = join(p.root, 'command.pid');
+  mkdirSync(bin);
+  // Codex starts each command with setsid (codex-rs, detach_from_tty); `detached` is the same call.
+  writeFileSync(join(bin, 'codex'), `#!${process.execPath}
+const { spawn } = require('node:child_process');
+if (process.argv[2] === 'login') { process.stderr.write('Logged in using ChatGPT\\n'); process.exit(0); }
+const command = spawn('/bin/sleep', ['60'], { detached: true, stdio: 'ignore' });
+require('node:fs').writeFileSync(${JSON.stringify(pid)}, String(command.pid));
+setTimeout(() => process.exit(1), 60_000);
+`);
+  chmodSync(join(bin, 'codex'), 0o755);
+  let command = null;
+  try {
+    const run = await sz(p, bin, ['make', '--prompt', PROMPT, '--out', 'hero.png'], { SZ_IMAGE_TIMEOUT_MS: '3000' });
+    assert.equal(run.code, 1, run.text);
+    command = Number(readFileSync(pid, 'utf8'));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.throws(() => process.kill(command, 0), { code: 'ESRCH' }, 'the command codex was running ended with it');
+  } finally {
+    try {
+      if (command) process.kill(command, 'SIGKILL');
+    } catch {
+      // ended, as it should
+    }
+    p.done();
+  }
+});
