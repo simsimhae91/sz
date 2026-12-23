@@ -1093,8 +1093,12 @@ export function look(root) {
     // What the owner entrusted is the last look. While a line still waits for the session or for the owner, the work
     // is not whole and a look could only say so: it is not yet the session's to do, and a session that waits for the
     // owner is not held for it. A line nobody had the means to look at does not make it wait: the work is as whole
-    // as it can be made here. A look of this version that found something missing is the session's to mend.
-    const more = view.lines.some((line) => line.blocks && line.state !== 'pass' && line.state !== 'cannot') || view.mustChange !== null || life.errors.length > 0;
+    // as it can be made here. A look of this version that found something missing is the session's to mend. Once it has
+    // been looked at in this work, a mended version is looked at once and not three times in a row: where all that is
+    // left are lines a judge has seen in an earlier version, they and it go together, whatever their stage.
+    const open = view.lines.filter((line) => line.blocks && line.state !== 'pass' && line.state !== 'cannot');
+    const together = lastAsked !== null && open.every((line) => line.kind === 'judge' && line.state === 'stale' && !line.capped);
+    const more = (open.length > 0 && !together) || view.mustChange !== null || life.errors.length > 0;
     // While an earlier touched stage still has an open blocking line, later stages still block completion (`blocks: true`)
     // but wait as `later` instead of pulling the session ahead before the earlier stage passes. Untouched earlier stages
     // do not block, so skipping stages stays free.
@@ -1113,7 +1117,7 @@ export function look(root) {
       // Looked at as often as a line is looked at without the owner: whether to go on looking is theirs to say.
       else if (line.capped) who = OWNER;
       else if (line.kind === 'ask' && line.state !== 'fail' && line.files.length > 0) who = OWNER;
-      else if (line.stage != null && line.state !== 'fail' && stageIndex.get(line.stage) > earliestOpenStage) who = LATER;
+      else if (line.stage != null && line.state !== 'fail' && !together && stageIndex.get(line.stage) > earliestOpenStage) who = LATER;
       view.blocking.push({ ...line, who });
     }
     if (view.mustChange) view.blocking.push({ ...MUSTS, state: 'changed', who: OWNER, files: [], blocks: true });

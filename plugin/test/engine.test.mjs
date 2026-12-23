@@ -1025,6 +1025,47 @@ test("what the owner entrusted is the last look: while anything else blocks it i
   p.done();
 });
 
+test('once what was entrusted has been looked at, a mended work is looked at once: with the lines that wait for a judge, and not after them', () => {
+  const p = project('# t\n## draft\ngoal: 초안이 있다\nartifact: draft.md\nmust:\n- judge: 초안만 받은 사람이 결과물을 만들 수 있다\n\n## make\ngoal: 결과물이 있다\nartifact: out/**\nmust:\n- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n- ask: 주인이 결과물을 보고 좋다고 했다\n');
+  p.owner('결과물과 설명서를 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', '결과물');
+  const who = () => Object.fromEntries(p.view().blocking.map((line) => [line.id, line.who]));
+  const targets = () => judgeTargets(p.view(), []).targets.map((line) => line.id);
+  const made = () => ({ id: 'make.m1', at: p.line('make.m1').hash, result: 'pass', why: '쓸 수 있다' });
+  p.owner('결과물 좋다');
+  assert.equal(p.sz('answer', 'yes', 'make.m2').code, 0);
+  assert.deepEqual(who(), { 'make.m1': 'do', asked: 'later' }, 'the first look is the last one');
+  assert.deepEqual(targets(), ['make.m1']);
+  p.judge({ sz: 'verdict', lines: [made()] });
+  p.judge({ sz: 'verdict', lines: [], asked: { at: p.view().asked.at, items: [{ item: '설명서를 만든다', result: 'absent', where: '없다' }], saw: ['out/a.txt'] } });
+  assert.deepEqual(who(), { asked: 'do' });
+
+  // Mended: the owner has not seen this version, so the work is not whole and what was entrusted waits, as before.
+  p.write('out/guide.txt', '설명서');
+  assert.deepEqual(who(), { 'make.m1': 'do', 'make.m2': 'owner', asked: 'later' });
+  p.owner('설명서도 좋다');
+  assert.equal(p.sz('answer', 'yes', 'make.m2').code, 0);
+  // Only judges are left to look: one look does for all.
+  assert.deepEqual(who(), { 'make.m1': 'do', asked: 'do' });
+  assert.deepEqual(targets(), ['make.m1', 'asked']);
+
+  // A line of an earlier stage nobody has looked at yet comes first, as before.
+  p.write('draft.md', '초안');
+  assert.deepEqual(who(), { 'draft.m1': 'do', 'make.m1': 'later', asked: 'later' });
+  // Once it was looked at too, a change that touches both stages is one look and not three.
+  p.judge({ sz: 'verdict', lines: [{ id: 'draft.m1', at: p.line('draft.m1').hash, result: 'pass', why: '만들 수 있다' }, made()] });
+  p.write('draft.md', '고친 초안');
+  p.write('out/a.txt', '고친 결과물');
+  p.owner('고친 것도 좋다');
+  assert.equal(p.sz('answer', 'yes', 'make.m2').code, 0);
+  assert.deepEqual(targets(), ['draft.m1', 'make.m1', 'asked']);
+  // What a look of this version found is mended first.
+  p.judge({ sz: 'verdict', lines: [{ id: 'draft.m1', at: p.line('draft.m1').hash, result: 'fail', why: '모자라다', findings: [{ weight: 'blocks', where: 'draft.md', what: '빠진 것이 있다' }] }] });
+  assert.deepEqual(who(), { 'draft.m1': 'do', 'make.m1': 'later', asked: 'later' });
+  p.done();
+});
+
 test('stop: when only the owner or a missing means is left, the session stops and the owner is shown what is open', () => {
   const p = project('# t\n## draft\ngoal: 초안이 있다\nartifact: draft.md\nmust:\n- ask: 주인이 초안을 보고 이대로 가자고 했다\n');
   p.owner('초안 써 줘');
