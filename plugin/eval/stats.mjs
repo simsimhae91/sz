@@ -5,7 +5,7 @@
 //
 //   node plugin/eval/stats.mjs <project folder> [<project folder> ...] [--json]
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ASKED, STALL_FAILS, failChain, failedVersions, parse } from '../engine/core.mjs';
@@ -201,11 +201,15 @@ export function stats(root) {
     const bucket = (byRunner[runner] ??= { verdicts: 0, pass: 0, fail: 0, cannot: 0, blocks: 0, noted: 0, avgBlocks: 0 });
     bucket.verdicts += 1;
     if (row.result === 'pass' || row.result === 'fail' || row.result === 'cannot') bucket[row.result] += 1;
+    // A failing verdict of the older shape listed nothing: how many blocks it found is not known, and is not 0.
+    if (row.result === 'fail' && !Array.isArray(row.findings)) bucket.unlisted = (bucket.unlisted ?? 0) + 1;
     bucket.blocks += f.blocks;
     bucket.noted += f.noted;
   }
   for (const bucket of Object.values(byRunner)) {
-    bucket.avgBlocks = bucket.verdicts === 0 ? 0 : Number((bucket.blocks / bucket.verdicts).toFixed(2));
+    const counted = bucket.verdicts - (bucket.unlisted ?? 0);
+    delete bucket.unlisted;
+    bucket.avgBlocks = counted === 0 ? 0 : Number((bucket.blocks / counted).toFixed(2));
   }
 
   const late = verdicts.filter((r) => r.late === true).length;
@@ -309,7 +313,7 @@ export function renderStats(rows) {
   }
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const args = process.argv.slice(2);
   const json = args.includes('--json');

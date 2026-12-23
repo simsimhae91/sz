@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -116,4 +116,23 @@ done:
   } finally {
     p.done();
   }
+});
+
+test('run through a link to the plugin, it still prints', () => {
+  const p = project('# t\n## make\ngoal: 있다\nartifact: out/**\n');
+  symlinkSync(PLUGIN, join(p.root, 'link'));
+  const ran = spawnSync(process.execPath, [join(p.root, 'link', 'eval', 'stats.mjs'), p.root, '--json'], { encoding: 'utf8' });
+  assert.equal(ran.status, 0);
+  assert.equal(JSON.parse(ran.stdout || '[]').length, 1);
+  p.done();
+});
+
+test('a failing verdict of the older shape lists no findings, and is not averaged in as one that found none', () => {
+  const p = project('# t\n## make\ngoal: 있다\nartifact: out/**\nmust:\n- judge: 쓸 수 있다\n');
+  const { key } = look(p.root).lines[0];
+  const row = (more) => appendFileSync(join(p.root, '.sz', 'ledger.jsonl'), `${JSON.stringify({ t: new Date().toISOString(), type: 'result', key, id: 'make.m1', kind: 'judge', by: 'judge', result: 'fail', agent: 'a', ...more })}\n`);
+  row({ hash: 'aaaaaaaaaaaa', why: '빠진 것이 있다' });
+  row({ hash: 'bbbbbbbbbbbb', findings: [{ weight: 'blocks', where: 'a', what: '하나' }, { weight: 'blocks', where: 'b', what: '둘' }] });
+  assert.equal(p.stats().byRunner.claude.avgBlocks, 2);
+  p.done();
 });
