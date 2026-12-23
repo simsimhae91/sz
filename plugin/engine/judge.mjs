@@ -463,8 +463,9 @@ export async function judge(argv, env = process.env) {
       agent: null,
       from: null,
       extra: { runner: ask.runner, model: ask.model, effort, began, commands: events.commands, ...(events.usage ? { usage: events.usage } : {}) },
-      allowOdd: false,
-      allowEmptyFail: false,
+      // Codex has ended and cannot be asked to write it better: what it found is kept in the shape it came in.
+      allowOdd: true,
+      allowEmptyFail: true,
       includeAgent: false,
     });
 
@@ -478,10 +479,9 @@ export async function judge(argv, env = process.env) {
       for (const one of noted) say(`    [넘긴 것] ${one.where ? `${one.where} — ` : ''}${one.what}`);
     }
     if (wrong.length > 0) warn(`sz judge: ${wrong.join('\n')}`);
-    if (recorded.length === 0) {
-      if (wrong.length === 0) warn(`sz judge: 요청한 줄(${targetIds.join(', ')})에 대한 판정이 기록되지 않았습니다(${seconds}초).`);
-      return 1;
-    }
+    const unanswered = targetIds.filter((id) => !recorded.some((row) => row.id === id));
+    if (unanswered.length > 0) warn(`sz judge: 보라고 한 줄 가운데 판정이 기록되지 않은 것이 있다(${seconds}초): ${unanswered.join(', ')}. 그 줄은 보기 전 그대로다.`);
+    if (recorded.length === 0) return 1;
 
     const after = look(root);
     if (newlyCapped.length > 0) {
@@ -493,8 +493,7 @@ export async function judge(argv, env = process.env) {
       say(renderDone(after));
       return 0;
     }
-    const allPassed = wrong.length === 0 && recorded.every((row) => row.result === 'pass' && !row.late);
-    return allPassed ? 0 : 1;
+    return unanswered.length === 0 && recorded.every((row) => row.result === 'pass' && !row.late) ? 0 : 1;
   } finally {
     for (const sig of SIGNALS) process.off(sig, onSignal);
     process.off('exit', marker.remove);

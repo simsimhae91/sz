@@ -94,7 +94,7 @@ say({ type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 40 } })
   };
 }
 
-function setup() {
+function setup(life = LIFE) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sz-judge-test-')));
   const dirs = {
     root,
@@ -105,7 +105,7 @@ function setup() {
     stageTmp: join(root, 'stage-tmp'),
   };
   for (const dir of [dirs.project, dirs.codexHome, dirs.heard, dirs.running, dirs.stageTmp]) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dirs.project, 'life.md'), LIFE);
+  writeFileSync(join(dirs.project, 'life.md'), life);
   const session = 'judge-test-session';
   const baseEnv = {
     ...process.env,
@@ -343,6 +343,56 @@ test('a verdict is of what the copy held, whatever the judge writes as its versi
     run = await p.szJudge(fakeCodex(p.root, 'ok', { verdict: pass() }).bin, ['make.m2']);
     assert.equal(run.code, 0, run.text);
     assert.equal(p.line('make.m2').state, 'pass');
+  } finally {
+    p.done();
+  }
+});
+
+const TWO_LINES = LIFE.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다', '- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n- judge: 결과물의 부분들이 서로 어긋나지 않는다');
+
+test('a line that was asked about and not answered is named, and is not a pass', async () => {
+  const p = setup(TWO_LINES);
+  try {
+    const codex = fakeCodex(p.root, 'ok', { verdict: { sz: 'verdict', lines: [{ id: 'make.m2', at: 'x', result: 'pass', why: '봤다', findings: [] }] } });
+    const run = await p.szJudge(codex.bin, ['make.m2', 'make.m3']);
+    assert.equal(p.line('make.m2').state, 'pass', 'what was answered is kept');
+    assert.equal(run.code, 1, run.text);
+    assert.match(run.err, /make\.m3/);
+  } finally {
+    p.done();
+  }
+});
+
+test('nobody can be asked again after codex has ended: a finding in an odd shape and a fail that lists nothing are kept as they came', async () => {
+  const p = setup(TWO_LINES);
+  try {
+    const codex = fakeCodex(p.root, 'ok', {
+      verdict: { sz: 'verdict', lines: [{ id: 'make.m2', result: 'fail', why: '합계가 틀렸다', findings: ['합계 21000 대신 18000'] }, { id: 'make.m3', result: 'fail', why: '표와 글의 값이 다르다', findings: [] }] },
+    });
+    const run = await p.szJudge(codex.bin, ['make.m2', 'make.m3']);
+    assert.equal(run.code, 1, run.text);
+    assert.equal(p.line('make.m2').state, 'fail');
+    assert.deepEqual(p.ledger().findLast((row) => row.id === 'make.m2').findings, [{ weight: 'blocks', where: '', what: '합계 21000 대신 18000' }]);
+    assert.equal(p.line('make.m3').state, 'fail');
+    assert.equal(p.ledger().findLast((row) => row.id === 'make.m3').why, '표와 글의 값이 다르다');
+  } finally {
+    p.done();
+  }
+});
+
+test('lines nobody asked about take nothing away: asked written in both places, and a check named beside the answer', async () => {
+  const p = setup();
+  try {
+    const items = [{ item: 'out/a.txt 하나', result: 'present', where: 'out/a.txt' }];
+    const codex = fakeCodex(p.root, 'ok', {
+      verdict: { sz: 'verdict', lines: [{ id: 'make.m2', result: 'pass', why: '봤다', findings: [] }, { id: 'make.m1', result: 'pass', why: '파일이 있다' }, { id: 'asked', result: 'pass', why: '다 있다' }], asked: { items, saw: [] } },
+    });
+    const run = await p.szJudge(codex.bin, ['make.m2', 'asked']);
+    assert.equal(p.view().asked.state, 'pass');
+    assert.notEqual(p.view().status, 'closed', 'the check has not been run');
+    assert.equal(run.code, 0, run.text);
+    assert.doesNotMatch(run.err, /asked/);
+    assert.match(run.err, /make\.m1/, 'that it was not written is said');
   } finally {
     p.done();
   }

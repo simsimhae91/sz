@@ -77,6 +77,7 @@ export function recordVerdict({ root, view, verdict, began = null, seen = null, 
   const meta = { ...(includeAgent || agent !== null ? { agent } : {}), ...(from !== null ? { from } : {}), ...extra };
 
   for (const given of Array.isArray(verdict.lines) ? verdict.lines : []) {
+    if (given?.id === ASKED.id && verdict.asked) continue; // answered in its own place, below
     const line = view.lines.find((one) => one.id === given?.id && one.kind === 'judge');
     if (!line || !['pass', 'fail', 'cannot'].includes(given.result)) {
       unknown.push(String(given?.id));
@@ -143,7 +144,7 @@ export function recordVerdict({ root, view, verdict, began = null, seen = null, 
   }
 
   const wrong = [];
-  if (unknown.length > 0) wrong.push(`판정에 적힌 줄 가운데 judge 줄이 아니거나 결과가 pass|fail|cannot 이 아닌 것이 있다: ${unknown.join(', ')}. \`sz status\` 의 id 로 다시 적는다.`);
+  if (unknown.length > 0) wrong.push(`판정에 적힌 줄 가운데 judge 줄이 아니거나 결과가 pass|fail|cannot 이 아닌 것은 적지 않았다: ${unknown.join(', ')}. 줄은 \`sz status\` 의 id 로 적는다.`);
   if (unversioned.length > 0) wrong.push(seen ? `판정이 도는 동안 문장이 바뀐 줄은 적지 않았다: ${unversioned.join(', ')}. 새 문장으로 다시 본다.` : `어느 버전을 보았는지 적지 않은 판정은 적지 않았다: ${unversioned.join(', ')}. at 에 \`sz status\` 가 그 줄에 붙인 @ 뒤의 값을 그대로 적는다.`);
   if (nothing.length > 0) wrong.push(`통과 못 함(fail)으로 적은 줄 가운데 findings 에 막는 것(weight "blocks")이 하나도 없는 것이 있다: ${nothing.join(', ')}. 막는 것이 있으면 그것을 적고, 없으면 그 줄은 pass 다. 이 줄은 아직 적지 않았다.`);
   if (odd.length > 0) wrong.push(`findings 에 읽을 수 없는 항목이 있는 줄이 있다: ${odd.join(', ')}. 항목은 {"weight":"blocks|noted","where":"…","what":"…"} 모양이고, 찾은 것이 없으면 빈 목록이다. 이 줄은 아직 적지 않았다.`);
