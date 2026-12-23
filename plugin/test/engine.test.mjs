@@ -25,9 +25,15 @@ function project(lifecycle) {
   const env = { ...process.env, SZ_HEARD_DIR: heard, SZ_RUN_DIR: running, CLAUDE_CODE_SESSION_ID: session, SZ_NTFY_DISABLE: '1' };
   const here = {
     root,
+    /**
+     * Writes a file now, and says so: where a kernel stamps files with the time of its last tick, a file written right
+     * after the owner spoke could carry a time from before they did.
+     */
     write(path, text) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
+      const now = new Date();
+      utimesSync(join(root, path), now, now);
     },
     /** Writes a file as it would have been before the owner next spoke. */
     writeEarlier(path, text, secondsAgo = 60) {
