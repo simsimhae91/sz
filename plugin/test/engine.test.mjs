@@ -456,7 +456,21 @@ test('one look walks each list of paths once, and stats and reads each file once
   for (const key of Object.keys(counts)) counts[key] = 0;
   const view = look(p.root);
   assert.equal(view.lines.length, 11);
-  assert.deepEqual({ ...counts }, { lists: 2, stat: 21, read: 21 }, 'two lists (out/**; out/** with notes.md), 21 files');
+  assert.deepEqual({ ...counts }, { lists: 2, walks: 2, stat: 21, read: 21 }, 'two lists (out/**; out/** with notes.md), 21 files');
+  p.done();
+});
+
+test('lists that share a pattern share its walk: naming one more file beside ** does not walk the project again', () => {
+  const p = project('# t\n## make\ngoal: 결과물이 있다\nartifact: **\nmust:\n- judge: 하나\n- judge: 둘\n  on: **, notes.md\n- judge: 셋\n  on: **, notes.md, more.md\n- judge: 넷\n  on: **, !out/**\n');
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  p.write('notes.md', '메모');
+  for (const key of Object.keys(counts)) counts[key] = 0;
+  const lines = look(p.root).lines;
+  assert.equal(counts.walks, 4, '**, notes.md, more.md, out/**');
+  assert.ok(lines[0].files.includes('out/a.txt'));
+  assert.equal(lines[3].files.includes('out/a.txt'), false);
   p.done();
 });
 

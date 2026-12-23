@@ -40,10 +40,10 @@ export const WEIGHTS = ['blocks', 'noted'];
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
-// What looking at the files cost: lists of paths walked, files statted, files read. `SZ_STATS=1` prints them when
-// the process ends.
-export const counts = { lists: 0, stat: 0, read: 0 };
-if (process.env.SZ_STATS === '1') process.on('exit', () => process.stderr.write(`sz stats: lists ${counts.lists} · stat ${counts.stat} · read ${counts.read}\n`));
+// What looking at the files cost: lists of paths gathered, patterns walked for them, files statted, files read.
+// `SZ_STATS=1` prints them when the process ends.
+export const counts = { lists: 0, walks: 0, stat: 0, read: 0 };
+if (process.env.SZ_STATS === '1') process.on('exit', () => process.stderr.write(`sz stats: lists ${counts.lists} · stat ${counts.stat} · read ${counts.read} · walks ${counts.walks}\n`));
 const splitList = (value) => value.split(/,(?![^{]*\})/).map((part) => part.trim()).filter(Boolean);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -195,6 +195,7 @@ const isUnder = (paths, rel) => rel.split(sep).some((_, at, parts) => paths.has(
  * When `kept` is true, paths the project ignores in git are left out; when false, those paths stay so the engine
  * can still tell whether a stage's folder holds anything on disk.
  */
+const newMemo = () => ({ lists: new Map(), walks: new Map(), shas: new Map(), versions: new Map() });
 function walk(root, globs, memo, kept) {
   // Within one look, lines that name the same list share one walk of it (kept and on-disk walks stay separate).
   const id = `${kept ? '1' : '0'}:${JSON.stringify(globs)}`;
@@ -202,26 +203,35 @@ function walk(root, globs, memo, kept) {
   if (globs.length > 0) counts.lists += 1;
   const found = new Set();
   const not = new Set();
-  const out = kept ? leftOut(root) : null;
-  const take = (pattern, into) => {
-    // The engine's own folder is named by the lifecycle, file by file; everything else goes by the project's list.
-    const inside = pattern.startsWith('.sz');
-    const at = (entry) => relative(root, join(entry.parentPath, entry.name));
-    const skip = (entry) => NEVER.has(entry.name) || (!inside && (entry.name === '.sz' || (out !== null && out.has(at(entry).split(sep).join('/')))));
-    for (const entry of globSync(pattern, { cwd: root, withFileTypes: true, exclude: skip })) {
-      const rel = at(entry);
-      if (rel === '' || rel === LEDGER || rel.split(sep).some((part) => NEVER.has(part))) continue;
-      if (!inside && out !== null && isUnder(out, rel)) continue;
-      if (entry.isFile()) into.add(rel);
-      else if (entry.isDirectory() && !pattern.endsWith('**')) take(`${rel}/**`, into);
-    }
-  };
   for (const glob of globs) {
     const away = glob.startsWith('!');
-    take((away ? glob.slice(1) : glob).trim().replace(/\/+$/, ''), away ? not : found);
+    const into = away ? not : found;
+    for (const file of named(root, (away ? glob.slice(1) : glob).trim().replace(/\/+$/, ''), memo, kept)) into.add(file);
   }
   const files = [...found].filter((file) => !not.has(file)).sort();
   memo?.lists.set(id, files);
+  return files;
+}
+
+/** The files one pattern names. Lists that differ in one name share the walk of all the others. */
+function named(root, pattern, memo, kept) {
+  const id = `${kept ? '1' : '0'}:${pattern}`;
+  if (memo?.walks.has(id)) return memo.walks.get(id);
+  counts.walks += 1;
+  const files = [];
+  const out = kept ? leftOut(root) : null;
+  // The engine's own folder is named by the lifecycle, file by file; everything else goes by the project's list.
+  const inside = pattern.startsWith('.sz');
+  const at = (entry) => relative(root, join(entry.parentPath, entry.name));
+  const skip = (entry) => NEVER.has(entry.name) || (!inside && (entry.name === '.sz' || (out !== null && out.has(at(entry).split(sep).join('/')))));
+  for (const entry of globSync(pattern, { cwd: root, withFileTypes: true, exclude: skip })) {
+    const rel = at(entry);
+    if (rel === '' || rel === LEDGER || rel.split(sep).some((part) => NEVER.has(part))) continue;
+    if (!inside && out !== null && isUnder(out, rel)) continue;
+    if (entry.isFile()) files.push(rel);
+    else if (entry.isDirectory() && !pattern.endsWith('**')) for (const file of named(root, `${rel}/**`, memo, kept)) files.push(file);
+  }
+  memo?.walks.set(id, files);
   return files;
 }
 
@@ -407,12 +417,16 @@ export const shaOf = (path) => readSha(path);
 
 /** One hash for a set of files (their paths and what is in them), and each file's own. */
 export function versionOf(root, files, memo) {
+  // Lines that name the same list hold the same array of its files (walk), so its version is worked out once.
+  if (memo?.versions.has(files)) return memo.versions.get(files);
   const held = withheldIn(root);
   const each = new Map(files.map((file) => [file, held?.[file] ?? shaOfFile(join(root, file), memo)]));
   if (files.length === 0) return { hash: 'none', each };
   const all = createHash('sha256');
   for (const [file, inside] of each) all.update(`${file}\0${inside}\n`);
-  return { hash: all.digest('hex').slice(0, 12), each };
+  const version = { hash: all.digest('hex').slice(0, 12), each };
+  memo?.versions.set(files, version);
+  return version;
 }
 export const hashOf = (root, files, memo) => versionOf(root, files, memo).hash;
 
@@ -434,7 +448,7 @@ function lineTarget(root, life, line, memo) {
 
 /** What a list of globs covers now, read afresh: for a line after its command ran. */
 export function filesOfLine(root, life, line, memo) {
-  return lineTarget(root, life, line, memo ?? { lists: new Map(), shas: new Map() }).files;
+  return lineTarget(root, life, line, memo ?? newMemo()).files;
 }
 
 function newestChange(root, files) {
@@ -934,7 +948,7 @@ export function look(root) {
   const life = parse(readFileSync(file, 'utf8'));
   const { records, unread } = readLedger(root);
   const view = { root, life, records, unread, errors: life.errors };
-  const memo = { lists: new Map(), shas: new Map() };
+  const memo = newMemo();
 
   const lastOf = (type) => records.findLastIndex((record) => record.type === type);
   const started = lastOf('start');
