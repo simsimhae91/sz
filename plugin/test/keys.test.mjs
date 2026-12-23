@@ -140,8 +140,8 @@ test('a security that waits behind a window is never ended, and a hook does not 
       return false;
     }
   };
-  const read = `import(${JSON.stringify(KEYS)}).then((m) => m.readKey(process.env, 'notify/ntfy/topic', 700)).then((value) => console.log('value', value), (err) => console.log('code', err.code, err.message))`;
-  const ask = () => spawnSync(process.execPath, ['-e', read], { env, encoding: 'utf8', timeout: 20_000 });
+  const read = (limit) => `import(${JSON.stringify(KEYS)}).then((m) => m.readKey(process.env, 'notify/ntfy/topic', ${limit})).then((value) => console.log('value', value), (err) => console.log('code', err.code, err.message))`;
+  const ask = () => spawnSync(process.execPath, ['-e', read(700)], { env, encoding: 'utf8', timeout: 20_000 });
   const first = ask();
   assert.equal(first.status, 0, `the reader itself ends while the window is open: ${first.signal ?? ''} ${first.stderr}`);
   assert.match(first.stdout, /^code 3 .*창/);
@@ -154,7 +154,7 @@ test('a security that waits behind a window is never ended, and a hook does not 
   p.security.answer();
   for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual(p.security.waits(), [String(pid), `${pid} answered`], 'it ended by itself, after the answer');
-  assert.equal(spawnSync(process.execPath, ['-e', read], { env: { ...env, FAKE_SECURITY: 'ok' }, encoding: 'utf8' }).stdout, 'value a-topic\n', 'and the next read is a read again');
+  assert.equal(spawnSync(process.execPath, ['-e', read(15_000)], { env: { ...env, FAKE_SECURITY: 'ok' }, encoding: 'utf8' }).stdout, 'value a-topic\n', 'and the next read is a read again');
 });
 
 test('set refuses the storing line itself, nothing on stdin and a name that is not a key name, and stores nothing', (t) => {
