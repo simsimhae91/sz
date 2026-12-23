@@ -407,6 +407,8 @@ export async function judge(argv, env = process.env) {
         '-s', 'workspace-write',
         // Nobody is there to give permission: codex refuses every request, and a judge that knows it does not ask.
         '-c', 'approval_policy="never"',
+        // Whoever made the work wrote its AGENTS.md too: the judge reads it as a file, not as its own instructions.
+        '-c', 'project_doc_max_bytes=0',
         ...(ports ? OWN_PORTS : []),
         '-C', staged.copyDir,
         '--add-dir', staged.scratchDir,

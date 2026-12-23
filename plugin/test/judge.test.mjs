@@ -395,6 +395,18 @@ test('what codex could not look at in its sandbox is pointed to the judge that i
   }
 });
 
+test("the project's own instructions to an agent are part of what is judged, not the judge's instructions", async () => {
+  const p = setup();
+  try {
+    const codex = fakeCodex(p.root, 'ok', { verdict: { sz: 'verdict', lines: [{ id: 'make.m2', result: 'pass', why: '봤다', findings: [] }] } });
+    await p.szJudge(codex.bin, ['make.m2']);
+    // codex 0.177.4 reads AGENTS.md in its folder as instructions; with this it reads none of it (seen 2026-12-23).
+    assert.ok(codex.calls().find((call) => call.args[0] === 'exec').args.includes('project_doc_max_bytes=0'));
+  } finally {
+    p.done();
+  }
+});
+
 test('a look has thirty minutes, and one that is cut off leaves all that was said along the way', async () => {
   const p = setup();
   try {
