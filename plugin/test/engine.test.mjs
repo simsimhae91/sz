@@ -2743,3 +2743,168 @@ test('a line cut short as it was written takes nothing that comes after it along
   assert.equal(p.view().unread, 1, 'only the line that was cut is lost');
   p.done();
 });
+
+const asked = (p, result, at = p.view().asked.at) => ({ sz: 'verdict', asked: { at, items: [{ item: '하나 만든다', result, where: 'out/a.txt' }], saw: [] } });
+const ASKS = '# t\n## draft\ngoal: 초안\nartifact: draft.md\nmust:\n- ask: 주인이 초안을 봤다\n\n## plan\ngoal: 계획\nartifact: plan.md\nmust:\n- ask: 주인이 계획을 봤다\n';
+
+test('a line that would stop applying because its stage looks elsewhere waits for the owner', () => {
+  const life = '# t\n## make\ngoal: 결과물이 있다\nartifact: out/**\nmust:\n- judge: 쓸 수 있다\n  on: out/**\n';
+  const p = project(life);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('.sz/lifecycle.md', life.replace('artifact: out/**', 'artifact: never/**'));
+  assert.equal(p.view().blocking.some((line) => line.id === 'musts'), true);
+  p.done();
+});
+
+test('a blocking line dropped between two works waits for the owner', () => {
+  const p = project(ONE);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  p.judge({ ...m1(p, 'pass'), ...present(p.view()) });
+  p.stop();
+  assert.equal(p.view().status, 'closed');
+  p.write('.sz/lifecycle.md', ONE.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n', ''));
+  p.owner('다음 일');
+  p.sz('start');
+  assert.equal(p.view().blocking.some((line) => line.id === 'musts'), true);
+  p.done();
+});
+
+test('a no to a changed list changes nothing', () => {
+  const p = project(ONE);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('.sz/lifecycle.md', ONE.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n', ''));
+  p.owner('아니요, 빼지 마세요');
+  p.sz('answer', 'no', 'musts');
+  assert.notEqual(p.view().mustChange, null);
+  p.done();
+});
+
+
+test('a yes that names no line, when several wait, passes none', () => {
+  const p = project(ASKS);
+  p.owner('써 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.writeEarlier('draft.md', '초안\n');
+  p.writeEarlier('plan.md', '계획\n');
+  p.owner('네');
+  assert.equal(p.sz('answer', 'yes').code, 2);
+  assert.deepEqual(p.ledger().filter((record) => record.type === 'result'), []);
+  p.done();
+});
+
+test('a yes to a line whose work is not there passes nothing', () => {
+  const p = project(ASKS);
+  p.owner('써 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.owner('네');
+  assert.equal(p.sz('answer', 'yes', 'draft.m1').code, 2);
+  p.done();
+});
+
+test('a word that let one version through is not a word on the next, whatever time its file carries', () => {
+  const p = project(ONE);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  fiveLooks(p, 1);
+  p.owner('이대로 넘깁니다');
+  assert.equal(p.sz('answer', 'yes', 'make.m1').code, 0);
+  p.writeEarlier('out/a.txt', '옛 시각을 가진 다른 내용');
+  assert.equal(p.sz('answer', 'yes', 'make.m1').code, 2);
+  p.done();
+});
+
+test('a new work does not take in what was typed during the last one', () => {
+  const p = project(ONE);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.owner('위 폴더에서 다른 얘기', { cwd: dirname(p.root) });
+  p.write('out/a.txt', 'v1');
+  p.judge({ ...m1(p, 'pass'), ...present(p.view()) });
+  p.stop();
+  assert.equal(p.view().status, 'closed');
+  p.owner('다음 일');
+  p.sz('start');
+  assert.deepEqual(p.view().words.map((said) => said.text), ['다음 일']);
+  p.done();
+});
+
+test('a command that cannot be started looked at nothing', () => {
+  const p = project('# t\n## make\ngoal: g\nartifact: out/**\nmust:\n- check: ./out/a.txt\n');
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  assert.match(p.sz('gate').out, /확인 못 함 · make\.m1/);
+  p.done();
+});
+
+test('a recommended line that had its looks in one work is looked at again in the next', () => {
+  const p = project('# t\n## make\ngoal: 결과물이 있다\nartifact: out/**\ndone:\n- judge: 읽기 쉽다\n');
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  for (let n = 1; n <= 5; n += 1) {
+    p.write('out/a.txt', `v${n}`);
+    p.judge({ sz: 'verdict', lines: [{ id: 'make.d1', at: p.line('make.d1').hash, result: 'fail', why: '봤다' }] }, { agent_id: `j${n}` });
+  }
+  p.judge(asked(p, 'present'), { agent_id: 'whole' });
+  p.stop();
+  assert.equal(p.view().status, 'closed');
+  p.owner('다음 일');
+  p.sz('start');
+  assert.equal(p.line('make.d1').capped, false);
+  p.done();
+});
+
+test('after five looks a judge can no longer pass what the owner entrusted', () => {
+  const p = project(ONE);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  for (let n = 1; n <= 5; n += 1) {
+    p.write('out/a.txt', `v${n}`);
+    p.judge(asked(p, 'absent'), { agent_id: `j${n}` });
+  }
+  p.write('out/a.txt', 'v6');
+  p.judge(asked(p, 'present'), { agent_id: 'after' });
+  assert.notEqual(p.view().asked.state, 'pass');
+  p.done();
+});
+
+test('a look at an earlier version does not start the count of looks again', () => {
+  const p = project(ONE);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  for (let n = 1; n <= 4; n += 1) {
+    p.write('out/a.txt', `v${n}`);
+    p.judge(asked(p, 'absent'), { agent_id: `j${n}` });
+  }
+  p.judge(asked(p, 'present', '0123456789ab.0123456789ab'), { agent_id: 'old' });
+  p.write('out/a.txt', 'v5');
+  p.judge(asked(p, 'absent'), { agent_id: 'j5' });
+  assert.equal(p.view().asked.capped, true);
+  p.done();
+});
+
+test('a thing the judge is unsure of is not there', () => {
+  const p = project(ONE);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  p.judge(asked(p, 'unsure'));
+  assert.equal(p.view().asked.state, 'cannot');
+  p.done();
+});
+
+test('what a judge says it saw is kept only when it is in the project', () => {
+  const p = project(ONE);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  const verdict = asked(p, 'present');
+  verdict.asked.saw = ['out/a.txt', '../x.txt', '/etc/hosts'];
+  p.judge(verdict);
+  assert.deepEqual(p.ledger().at(-1).saw, ['out/a.txt']);
+  p.done();
+});

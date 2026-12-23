@@ -220,3 +220,21 @@ test('guard-live lets through the rehearsal it asks for: a hosted database read 
   }
   assert.equal(guard('guard-live', bash('pg_dump --clean -d app | psql "postgres://u:p@db.example.com/app"')).code, 2);
 });
+
+test('every moment the plugin works at runs its hook', () => {
+  const { hooks } = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
+  const runs = (event, value) => (hooks[event] ?? []).filter(({ matcher }) => matcher === undefined || new RegExp(`^(?:${matcher})$`).test(value)).flatMap((one) => one.hooks.map(({ command }) => /hooks\/([\w-]+)\.mjs/.exec(command)[1]));
+  for (const [event, value, name] of [
+    ['UserPromptSubmit', '', 'gate'], ['Stop', '', 'gate'], ['SessionStart', 'startup', 'gate'], ['SessionStart', 'compact', 'gate'],
+    ['SubagentStop', 'sz:judge', 'gate'], ['PreToolUse', 'Agent', 'gate'], ['PreToolUse', 'Task', 'gate'],
+    ['PreToolUse', 'mcp__openai-image__gpt_image_generate', 'guard-paid-image'],
+  ]) assert.ok(runs(event, value).includes(name), `${event} ${value} runs ${name}`);
+});
+
+test('guard-live refuses what deletes an app, a project or a database at the other places that host them', () => {
+  for (const command of ['gcloud projects delete my-app', 'firebase projects:delete my-app', 'railway down', 'netlify sites:delete', 'heroku apps:destroy my-app', 'dropdb -h db.example.com app']) assert.equal(guard('guard-live', bash(command)).code, 2, command);
+});
+
+test('guard-others refuses a process picked by its port with fuser or a kept lsof', () => {
+  for (const command of ['fuser -k 3000/tcp', 'pids=$(lsof -t -i:3000); kill $pids']) assert.equal(guard('guard-others', bash(command)).code, 2, command);
+});
