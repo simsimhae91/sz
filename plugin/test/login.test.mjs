@@ -390,3 +390,31 @@ test('where the logins folder cannot be written (the session\'s command sandbox)
     chmodSync(shut, 0o700);
   }
 });
+
+test('a product listening on localhost alone (::1, as Vite does by default) is reached, and a person is passed on to it', async (t) => {
+  const m = await machine(t);
+  const own = createServer((req, res) => res.end('own'));
+  await new Promise((done) => own.listen(0, '::1', done));
+  t.after(() => own.close());
+  const { port } = own.address();
+  const registered = await m.loginLater('register', '--api', `http://localhost:${port}`, '--dir', product(m.root, 'mine'));
+  assert.equal(registered.code, 0, registered.text);
+  const state = `sz-${port}-${randomBytes(18).toString('base64url')}`;
+  const back = await comeBack(m.port, state);
+  assert.deepEqual([back.status, back.location], [302, `http://localhost:${port}/oauth/callback?code=abc&state=${state}`]);
+});
+
+test('one port is one product, whichever name each gave this machine; a port that cannot be is refused and not kept', async (t) => {
+  const m = await machine(t);
+  const own = await backend('own');
+  t.after(own.close);
+  const second = product(m.root, 'second');
+  assert.equal((await m.loginLater('register', '--api', own.url, '--dir', product(m.root, 'first'))).code, 0);
+  assert.equal((await m.loginLater('register', '--api', `http://localhost:${own.port}`, '--dir', second)).code, 0);
+  assert.deepEqual(JSON.parse(backendsFile(m.logins)).backends.map((e) => e.project), [second]);
+  const back = await comeBack(m.port, `sz-${own.port}-${randomBytes(18).toString('base64url')}`);
+  assert.equal(new URL(back.location).hostname, 'localhost', 'the host the person signed in on, where the cookie is');
+  const typo = await m.loginLater('register', '--api', 'http://localhost:80000', '--dir', product(m.root, 'typo'));
+  assert.equal(typo.code, 1, typo.text);
+  assert.equal(backendsFile(m.logins).includes('80000'), false);
+});

@@ -257,12 +257,14 @@ function changeBackends(dir, env, change) {
   });
 }
 
-/** A product keeps one entry, at its address now; another folder's entry at the same address is dropped. */
+const portOf = (api) => Number(api.slice(api.lastIndexOf(':') + 1));
+
+/** A product keeps one entry, at its address now; another folder's entry at the same port is dropped, whichever name it gave this machine: a `state` names only the port. */
 function registerBackend(dir, env, entry, now) {
   const api = entry.api.replace(/\/+$/, '');
-  if (!LOOPBACK.test(api)) throw new LoginError(`거절: ${entry.api} 는 이 Mac 의 주소가 아닙니다. 중계는 이 Mac 의 백엔드에만 사람을 넘깁니다(http://127.0.0.1:<포트> 또는 http://localhost:<포트>, 끝에 경로 없이).`);
+  if (!LOOPBACK.test(api) || portOf(api) > 65535) throw new LoginError(`거절: ${entry.api} 는 이 Mac 의 주소가 아닙니다. 중계는 이 Mac 의 백엔드에만 사람을 넘깁니다(http://127.0.0.1:<포트> 또는 http://localhost:<포트>, 끝에 경로 없이).`);
   const backend = { project: resolve(entry.project), api, added: now.toISOString() };
-  changeBackends(dir, env, (list) => [...list.filter((b) => b.project !== backend.project && b.api !== backend.api), backend]);
+  changeBackends(dir, env, (list) => [...list.filter((b) => b.project !== backend.project && portOf(b.api) !== portOf(backend.api)), backend]);
   return backend;
 }
 
@@ -369,7 +371,7 @@ function databaseKnows(env, log) {
 function answers(api, timeoutMs = 1500) {
   const url = new URL(api);
   return new Promise((done) => {
-    const socket = connect({ host: url.hostname === 'localhost' ? '127.0.0.1' : url.hostname, port: Number(url.port) });
+    const socket = connect({ host: url.hostname, port: Number(url.port) });
     const timer = setTimeout(() => {
       socket.destroy();
       done(null);
