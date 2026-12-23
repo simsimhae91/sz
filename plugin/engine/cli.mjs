@@ -209,7 +209,12 @@ function answer(word, ids) {
   const saidAt = Date.parse(owner.saidAt);
   // Every line is checked before anything is written: an answer that is refused for one line leaves the ledger as it was.
   const rows = targets.map((line) => {
-    if (line.key === MUSTS.key) return word === 'yes' ? { type: 'musts', baseline: view.baseline, ...owner } : null;
+    if (line.key === MUSTS.key) {
+      if (word !== 'yes') return null;
+      const confirmed = view.records.findLast((record) => Array.isArray(record.baseline));
+      if (confirmed && Date.parse(confirmed.t) >= saidAt) refuse('musts: 주인이 마지막으로 말한 것은 막는 줄의 목록을 마지막으로 확인한 때보다 앞이다. 바뀐 줄을 주인에게 보여 주고 답을 받는다.');
+      return { type: 'musts', baseline: view.baseline, ...owner };
+    }
     // The owner's word on a line that has had its looks is a word about what the last look found: typed after it.
     if (line.kind === 'judge' && line.last?.by === 'judge' && Date.parse(line.last.t) > saidAt) refuse(`${line.id}: 주인이 마지막으로 말한 것은 이 줄의 마지막 판정보다 앞이다. 그 판정이 찾은 것을 주인에게 보여 주고 답을 받는다.`);
     // Keep looking: the count starts again from here.

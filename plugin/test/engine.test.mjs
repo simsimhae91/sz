@@ -2695,3 +2695,23 @@ test('what the head of a lifecycle cannot hold is refused, and so is a second ar
   assert.match(errors(`# t\n${stage}\nmust:\n- check: true\n  on: b\n  on: c`)[0] ?? 'no error', /^8: .*on:/);
   assert.deepEqual(errors(`# t\n설명 한 줄\n둘째 줄\nruns: 없음\n${stage}`), [], 'prose in the head is prose');
 });
+
+test("the owner's yes to a changed list is typed after the list was last confirmed", () => {
+  const p = project(THING);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  const file = join(p.root, '.sz/lifecycle.md');
+  const weaker = THING.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n', '');
+  writeFileSync(file, weaker);
+  assert.equal(p.sz('answer', 'yes', 'musts').code, 2, 'the request that began the work says nothing of its list');
+  assert.notEqual(p.view().mustChange, null);
+  p.owner('사람 눈 확인은 빼도 됩니다');
+  assert.equal(p.sz('answer', 'yes', 'musts').code, 0);
+  writeFileSync(file, weaker.replace('- ask: 주인이 초안을 보고 이대로 가자고 했다\n', ''));
+  assert.equal(p.sz('answer', 'yes', 'musts').code, 2, 'the word that let one line go is not a word on the next');
+  // The other order, the owner first and the edit after, stays as it is.
+  p.owner('초안 확인도 빼');
+  assert.equal(p.sz('answer', 'yes', 'musts').code, 0);
+  assert.equal(p.view().mustChange, null);
+  p.done();
+});
