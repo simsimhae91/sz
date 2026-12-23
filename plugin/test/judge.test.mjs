@@ -58,6 +58,7 @@ if (args[0] === 'login') {
 const say = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
 say({ type: 'thread.started', thread_id: 'thread-1' });
 if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
+if (OPTS.build) writeFileSync(join(copyDir, OPTS.build), 'built by the judge');
 if (OPTS.probe) {
   const { spawnSync } = await import('node:child_process');
   const held = Object.fromEntries(OPTS.probe.map((file) => [file, existsSync(join(copyDir, file)) ? readFileSync(join(copyDir, file), 'utf8') : null]));
@@ -72,6 +73,7 @@ if (copyDir && existsSync(join(copyDir, 'out', 'a.txt'))) {
 if (process.env.TMPDIR && existsSync(process.env.TMPDIR)) {
   writeFileSync(join(process.env.TMPDIR, 'judge-scratch.png'), 'scratch-artifact');
 }
+if (OPTS.rewrite) writeFileSync(OPTS.rewrite.file, OPTS.rewrite.text);
 if (OPTS.mutateReal) {
   writeFileSync(OPTS.mutateReal, 'changed-while-judging');
 }
@@ -309,6 +311,70 @@ test('a codex fail with --effort high overrules an earlier Claude pass on the sa
     const [, exec] = codex.calls();
     assert.equal(exec.args[exec.args.indexOf('-m') + 1], 'gpt-6.2-astra');
     assert.ok(exec.args.includes('model_reasoning_effort="high"'));
+  } finally {
+    p.done();
+  }
+});
+
+test('a verdict is of what the copy held, whatever the judge writes as its version', async () => {
+  const p = setup();
+  try {
+    const last = () => p.ledger().findLast((row) => row.type === 'result' && row.id === 'make.m2');
+    const pass = (more) => ({ sz: 'verdict', lines: [{ id: 'make.m2', result: 'pass', why: '봤다', findings: [], ...more }] });
+    const file = join(p.project, 'out', 'a.txt');
+
+    // The work changes while the judge looks, and the judge names no version, or the one the work moved on to.
+    let began = p.line('make.m2').hash;
+    let run = await p.szJudge(fakeCodex(p.root, 'ok', { verdict: pass(), mutateReal: file }).bin, ['make.m2']);
+    assert.equal(run.code, 1, run.text);
+    assert.deepEqual([last().hash, last().late], [began, true]);
+    assert.notEqual(p.line('make.m2').state, 'pass');
+
+    const movedOn = p.line('make.m2').hash;
+    p.write('out/a.txt', 'third');
+    began = p.line('make.m2').hash;
+    run = await p.szJudge(fakeCodex(p.root, 'ok', { verdict: pass({ at: movedOn }), mutateReal: file }).bin, ['make.m2']);
+    assert.equal(p.line('make.m2').hash, movedOn);
+    assert.deepEqual([last().hash, last().late], [began, true]);
+    assert.notEqual(p.line('make.m2').state, 'pass');
+
+    // Nothing changed: a verdict without a version is a verdict of what was there.
+    p.write('out/a.txt', 'fourth');
+    run = await p.szJudge(fakeCodex(p.root, 'ok', { verdict: pass() }).bin, ['make.m2']);
+    assert.equal(run.code, 0, run.text);
+    assert.equal(p.line('make.m2').state, 'pass');
+  } finally {
+    p.done();
+  }
+});
+
+test('a line reworded while the judge looks does not take the verdict of the sentence it had', async () => {
+  const p = setup();
+  try {
+    const at = p.line('make.m2').hash;
+    const life = join(p.project, '.sz', 'lifecycle.md');
+    const codex = fakeCodex(p.root, 'ok', {
+      verdict: { sz: 'verdict', lines: [{ id: 'make.m2', at, result: 'pass', why: '봤다', findings: [] }] },
+      rewrite: { file: life, text: readFileSync(life, 'utf8').replace('결과물을 처음 보는 사람이 쓸 수 있다', '결과물을 처음 보는 사람이 돈을 낸다') },
+    });
+    const run = await p.szJudge(codex.bin, ['make.m2']);
+    assert.match(p.line('make.m2').text, /돈을 낸다/);
+    assert.equal(run.code, 1, run.text);
+    assert.notEqual(p.line('make.m2').state, 'pass');
+    assert.match(run.err, /make\.m2/);
+  } finally {
+    p.done();
+  }
+});
+
+test('what the judge does to its copy does not change the version its own sz status shows', async () => {
+  const p = setup();
+  try {
+    const at = p.line('make.m2').hash;
+    const codex = fakeCodex(p.root, 'ok', { probe: ['out/a.txt'], build: 'out/built.txt', verdict: { sz: 'verdict', lines: [{ id: 'make.m2', at, result: 'pass', why: '봤다', findings: [] }] } });
+    await p.szJudge(codex.bin, ['make.m2']);
+    const { status } = codex.calls().find((call) => call.status);
+    assert.match(status, new RegExp(`make\\.m2 @${at}\\b`));
   } finally {
     p.done();
   }

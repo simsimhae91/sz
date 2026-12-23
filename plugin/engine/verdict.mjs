@@ -47,8 +47,12 @@ export function findingsOf(given) {
 /**
  * Validates a parsed verdict against `view` and writes each accepted line (and `asked`) to the ledger.
  * Returns the recorded rows plus any rejection reasons (`wrong`).
+ *
+ * A verdict is of the version that was looked at. `seen` says which that was, line by line, when the caller made the
+ * copy that was judged; without it, it is the version the judge names. A verdict of no known version is not written:
+ * the work may have moved on since, and nobody looked at what it is now.
  */
-export function recordVerdict({ root, view, verdict, began = null, agent = null, from = null, extra = {}, allowOdd = false, allowEmptyFail = false, includeAgent = false }) {
+export function recordVerdict({ root, view, verdict, began = null, seen = null, agent = null, from = null, extra = {}, allowOdd = false, allowEmptyFail = false, includeAgent = false }) {
   // A judge woken again after its verdict says the same of the same version. Once is enough, unless it now says
   // otherwise or lists something it had not listed. A shorter telling of the same does not take the fuller one's place.
   const said = (key, hash, result, found) => {
@@ -57,6 +61,8 @@ export function recordVerdict({ root, view, verdict, began = null, agent = null,
     const had = new Set((earlier.findings ?? earlier.items ?? []).map((one) => JSON.stringify(one)));
     return (found ?? []).every((one) => had.has(JSON.stringify(one)));
   };
+  const versionOf = (key, at) => (seen ? seen.get(key) : String(at ?? '').trim().replace(/^@/, '')) || null;
+  const unversioned = [];
   const unknown = [];
   const nothing = [];
   // A line that has had its looks waits for the owner: what a judge sent after it came to wait says of it, in
@@ -80,8 +86,12 @@ export function recordVerdict({ root, view, verdict, began = null, agent = null,
       held.push(line.id);
       continue;
     }
-    // The verdict is of the version the judge named. If the files moved on meanwhile, it is already an old look.
-    const hash = typeof given.at === 'string' && given.at.trim() !== '' ? given.at.trim().replace(/^@/, '') : line.hash;
+    // If the files moved on meanwhile, it is already an old look.
+    const hash = versionOf(line.key, given.at);
+    if (!hash) {
+      unversioned.push(line.id);
+      continue;
+    }
     const { findings, odd: unread } = findingsOf(given);
     if (unread > 0 && !allowOdd) {
       odd.push(line.id);
@@ -107,15 +117,16 @@ export function recordVerdict({ root, view, verdict, began = null, agent = null,
   }
 
   const asked = verdict.asked;
+  const named = versionOf(ASKED.key, asked?.at);
   if (asked && Array.isArray(asked.items) && waits(view.asked)) held.push(ASKED.id);
+  else if (asked && Array.isArray(asked.items) && !named) unversioned.push(ASKED.id);
   else if (asked && Array.isArray(asked.items)) {
     const items = asked.items
       .filter((item) => item && typeof item.item === 'string' && ['present', 'absent', 'unsure'].includes(item.result))
       .map((item) => ({ item: item.item, result: item.result, where: String(item.where ?? '') }));
     const result = items.length === 0 ? 'cannot' : items.some((item) => item.result === 'absent') ? 'fail' : items.some((item) => item.result === 'unsure') ? 'cannot' : 'pass';
     const saw = (Array.isArray(asked.saw) ? asked.saw : []).filter((path) => typeof path === 'string' && path.trim() !== '' && !path.startsWith('/') && !path.includes('..'));
-    const named = typeof asked.at === 'string' && asked.at.trim() !== '' ? asked.at.trim().replace(/^@/, '') : view.asked.at;
-    // Of the version the judge named. If the owner said more or the work changed while it looked, this is already
+    // If the owner said more or the work changed while it looked, this is already
     // an old look. Otherwise the files it says it relied on become part of what the verdict covers.
     const hash = named === view.asked.at ? `${view.asked.wordsHash}.${hashOf(root, workFiles(root, view.life, saw))}` : named;
     const why = items.length === 0 ? '판정자가 맡긴 일을 하나도 적지 않았다' : items.filter((item) => item.result !== 'present').map((item) => `${item.result}: ${item.item}`).join(' / ');
@@ -133,8 +144,9 @@ export function recordVerdict({ root, view, verdict, began = null, agent = null,
 
   const wrong = [];
   if (unknown.length > 0) wrong.push(`판정에 적힌 줄 가운데 judge 줄이 아니거나 결과가 pass|fail|cannot 이 아닌 것이 있다: ${unknown.join(', ')}. \`sz status\` 의 id 로 다시 적는다.`);
+  if (unversioned.length > 0) wrong.push(seen ? `판정이 도는 동안 문장이 바뀐 줄은 적지 않았다: ${unversioned.join(', ')}. 새 문장으로 다시 본다.` : `어느 버전을 보았는지 적지 않은 판정은 적지 않았다: ${unversioned.join(', ')}. at 에 \`sz status\` 가 그 줄에 붙인 @ 뒤의 값을 그대로 적는다.`);
   if (nothing.length > 0) wrong.push(`통과 못 함(fail)으로 적은 줄 가운데 findings 에 막는 것(weight "blocks")이 하나도 없는 것이 있다: ${nothing.join(', ')}. 막는 것이 있으면 그것을 적고, 없으면 그 줄은 pass 다. 이 줄은 아직 적지 않았다.`);
   if (odd.length > 0) wrong.push(`findings 에 읽을 수 없는 항목이 있는 줄이 있다: ${odd.join(', ')}. 항목은 {"weight":"blocks|noted","where":"…","what":"…"} 모양이고, 찾은 것이 없으면 빈 목록이다. 이 줄은 아직 적지 않았다.`);
   if (held.length > 0) wrong.push(`주인의 말을 기다리는 줄에 대한 판정은 적지 않았다: ${held.join(', ')}. 더 볼지는 주인이 정한다. 그 줄은 판정에서 뺀다.`);
-  return { recorded, wrong, unknown, nothing, odd, held, newlyCapped };
+  return { recorded, wrong, unknown, unversioned, nothing, odd, held, newlyCapped };
 }

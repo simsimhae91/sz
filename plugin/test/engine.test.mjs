@@ -1302,6 +1302,27 @@ test('what one of the session\'s own agents sent is not kept as the owner\'s wor
   p.done();
 });
 
+test('a verdict that names no version is asked for one, and is never a pass of whatever the work is by then', () => {
+  const p = project(ONE);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  const { at, ...unnamed } = m1(p, 'pass').lines[0];
+  const verdict = { sz: 'verdict', lines: [unnamed], asked: { items: [{ item: '하나 만든다', result: 'present', where: 'out/a.txt' }], saw: [] } };
+  p.write('out/a.txt', 'v2');
+  const first = p.judge(verdict);
+  assert.equal(first.said.decision, 'block');
+  assert.match(first.said.reason, /make\.m1, asked/);
+  assert.match(first.said.reason, /@/);
+  p.judge(verdict, { stop_hook_active: true });
+  assert.equal(p.ledger().some((row) => row.type === 'result'), false, 'nothing is written of a version nobody knows');
+  assert.notEqual(p.line('make.m1').state, 'pass');
+
+  p.judge({ sz: 'verdict', lines: [{ ...unnamed, at }] });
+  assert.deepEqual(p.ledger().filter((row) => row.type === 'result').map((row) => [row.hash, row.late]), [[at, true]]);
+  p.done();
+});
+
 test('a judge writes down everything it found, and the line passes when nothing found blocks', () => {
   const p = project(ONE);
   p.owner('만들어 줘');

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ASKED, CANNOT, WITHHELD_ENV, shaOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
+import { ASKED, CANNOT, HELD_ENV, carryReads, readsOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from './notify.mjs';
 import { readVerdict, recordVerdict } from './verdict.mjs';
 import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexKnows, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
@@ -124,16 +124,16 @@ const ENV_TEMPLATE = /\.(example|sample|template|dist)$/i;
 const ENV_SOURCE = /^[^.].*\.env\.(.+\.)?([cm]?[jt]sx?|vue|svelte|py|rb|php|go|rs|java|kt|swift|cs|mdx?|html?|css)$/i;
 const isEnvFile = (name) => ENV_FILE.test(name) && !ENV_TEMPLATE.test(name) && !ENV_SOURCE.test(name);
 
-/** Empties every env file in the copy and returns what each held, by hash. `.git` and `node_modules` are not entered. */
+/** Empties every env file in the copy and names them. `.git` and `node_modules` are not entered. */
 function emptyEnvFiles(copyDir) {
-  const held = {};
+  const emptied = [];
   const enter = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name !== '.git' && entry.name !== 'node_modules') enter(path);
       } else if (isEnvFile(entry.name) && !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-        held[relative(copyDir, path)] = shaOf(path);
+        emptied.push(relative(copyDir, path));
         // Removed first: a link would otherwise empty the file it points at, outside the copy.
         rmSync(path, { force: true });
         writeFileSync(path, '');
@@ -141,7 +141,7 @@ function emptyEnvFiles(copyDir) {
     }
   };
   enter(copyDir);
-  return held;
+  return emptied;
 }
 
 /** Creates an isolated copy of `root`, preferring APFS copy-on-write on the same volume. */
@@ -171,15 +171,21 @@ function makeCopy(root, env) {
     rmSync(stage, { recursive: true, force: true });
     throw new Error(`임시 사본을 만들지 못했다: ${(cp.stderr || cp.error?.message || '').trim()}`);
   }
-  let held;
+  const heldFile = join(stage, 'held.json');
+  let seen;
+  let emptied;
   try {
-    held = emptyEnvFiles(copyDir);
+    // The version judged is what this copy holds now, before anything is emptied and before the judge runs anything.
+    carryReads(root, copyDir);
+    seen = look(copyDir);
+    writeFileSync(heldFile, JSON.stringify({ dir: copyDir, files: readsOf(copyDir) }));
+    emptied = emptyEnvFiles(copyDir);
+    mkdirSync(scratchDir, { recursive: true });
   } catch (err) {
     rmSync(stage, { recursive: true, force: true });
-    throw new Error(`사본에서 env 파일을 비우지 못해 판정을 실행하지 않았다: ${err.message}`);
+    throw new Error(`판정자에게 줄 사본을 갖추지 못해(버전을 재고 env 파일을 비우는 일) 판정을 실행하지 않았다: ${err.message}`);
   }
-  mkdirSync(scratchDir, { recursive: true });
-  return { stage, held, copyDir, scratchDir, lastMsgFile: join(stage, 'last.md') };
+  return { stage, seen, emptied, heldFile, copyDir, scratchDir, lastMsgFile: join(stage, 'last.md') };
 }
 
 const clip = (text, max) => {
@@ -382,9 +388,8 @@ export async function judge(argv, env = process.env) {
       marker.remove();
     };
     const targetIds = targets.map((line) => line.id);
-    const held = Object.keys(staged.held);
-    if (held.length > 0) warn(`판정자의 사본에서 비운 파일: ${held.join(', ')} (원본은 그대로다)`);
-    const prompt = promptFor(targetIds, view, held, ports);
+    if (staged.emptied.length > 0) warn(`판정자의 사본에서 비운 파일: ${staged.emptied.join(', ')} (원본은 그대로다)`);
+    const prompt = promptFor(targetIds, view, staged.emptied, ports);
     const began = new Date().toISOString();
     const started = Date.now();
     let ran;
@@ -408,7 +413,7 @@ export async function judge(argv, env = process.env) {
         '-o', staged.lastMsgFile,
         '-',
       ];
-      const judgeEnv = { ...runEnv, TMPDIR: staged.scratchDir, TMP: staged.scratchDir, TEMP: staged.scratchDir, [WITHHELD_ENV]: JSON.stringify({ dir: staged.copyDir, files: staged.held }) };
+      const judgeEnv = { ...runEnv, TMPDIR: staged.scratchDir, TMP: staged.scratchDir, TEMP: staged.scratchDir, [HELD_ENV]: staged.heldFile };
       codexOwnsSignals = true;
       ran = await runCodex(bin, args, { cwd: staged.copyDir, input: prompt, env: judgeEnv, timeoutMs: limit, cleanup, outputLimit: OUTPUT_LIMIT });
       codexOwnsSignals = false;
@@ -454,6 +459,7 @@ export async function judge(argv, env = process.env) {
       view: fresh,
       verdict,
       began,
+      seen: new Map([...staged.seen.lines.map((line) => [line.key, line.hash]), [ASKED.key, staged.seen.asked.at]]),
       agent: null,
       from: null,
       extra: { runner: ask.runner, model: ask.model, effort, began, commands: events.commands, ...(events.usage ? { usage: events.usage } : {}) },

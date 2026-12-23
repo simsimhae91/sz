@@ -369,6 +369,7 @@ function shaOfFile(path, memo) {
   memo?.shas.set(path, inside);
   return inside;
 }
+const stampOf = (stat) => `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 function readSha(path) {
   const now = Date.now();
   let version;
@@ -376,7 +377,7 @@ function readSha(path) {
   try {
     counts.stat += 1;
     const stat = statSync(path);
-    version = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    version = stampOf(stat);
     settled = Math.max(stat.mtimeMs, stat.ctimeMs) < now - SETTLED_MS;
   } catch {
     return 'unreadable';
@@ -398,30 +399,46 @@ function readSha(path) {
   return inside;
 }
 
-// `sz judge` empties env files in the copy it gives the judge (engine/judge.mjs) and names here what was in them, by
-// hash, so that the version the judge sees is the version of the real project. Heeded only inside such a copy.
-export const WITHHELD_ENV = 'SZ_WITHHELD';
-let withheld;
-function withheldIn(root) {
-  if (withheld === undefined) {
+/** A copy just made holds what the original held: a file that has not changed since it was read there is not read again. */
+export function carryReads(from, to) {
+  for (const [path, one] of [...read]) {
+    if (!one.settled || !path.startsWith(from + sep)) continue;
+    const copy = join(to, relative(from, path));
     try {
-      const { dir, files } = JSON.parse(process.env[WITHHELD_ENV]);
-      withheld = /[\\/]\.?sz-judge-[^\\/]+[\\/]work$/.test(dir) ? { dir: real(dir), files } : null;
+      if (stampOf(statSync(path)) === one.version) read.set(copy, { version: stampOf(statSync(copy)), sha: one.sha, settled: false });
     } catch {
-      withheld = null;
+      // gone, or not in the copy
     }
   }
-  return withheld && withheld.dir === real(root) ? withheld.files : null;
 }
-export const shaOf = (path) => readSha(path);
+
+/** What was read under `root`, by path from it. */
+export const readsOf = (root) => Object.fromEntries([...read].filter(([path]) => path.startsWith(root + sep)).map(([path, one]) => [relative(root, path), one.sha]));
+
+// A judge gets a copy (engine/judge.mjs) whose env files are emptied, and it runs the work there, which writes files.
+// What it is told of versions stays that of the copy as it was made: this names a file that lists what each file held
+// then, by hash, and a file that is not on the list was made since. Heeded only inside such a copy.
+export const HELD_ENV = 'SZ_HELD';
+let heldThere;
+function heldIn(root) {
+  if (heldThere === undefined) {
+    try {
+      const { dir, files } = JSON.parse(readFileSync(process.env[HELD_ENV], 'utf8'));
+      heldThere = /[\\/]\.?sz-judge-[^\\/]+[\\/]work$/.test(dir) ? { dir: real(dir), files } : null;
+    } catch {
+      heldThere = null;
+    }
+  }
+  return heldThere && heldThere.dir === real(root) ? heldThere.files : null;
+}
 
 /** One hash for a set of files (their paths and what is in them), and each file's own. */
 export function versionOf(root, files, memo) {
   // Lines that name the same list hold the same array of its files (walk), so its version is worked out once.
   if (memo?.versions.has(files)) return memo.versions.get(files);
-  const held = withheldIn(root);
-  const each = new Map(files.map((file) => [file, held?.[file] ?? shaOfFile(join(root, file), memo)]));
-  if (files.length === 0) return { hash: 'none', each };
+  const held = heldIn(root);
+  const each = new Map(held ? files.filter((file) => Object.hasOwn(held, file)).map((file) => [file, held[file]]) : files.map((file) => [file, shaOfFile(join(root, file), memo)]));
+  if (each.size === 0) return { hash: 'none', each };
   const all = createHash('sha256');
   for (const [file, inside] of each) all.update(`${file}\0${inside}\n`);
   const version = { hash: all.digest('hex').slice(0, 12), each };
