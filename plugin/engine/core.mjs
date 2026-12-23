@@ -1212,7 +1212,8 @@ function because(record) {
   if (record.by === 'owner') return ` — 주인 ${when(record.saidAt)}: "${clip(record.words, 120)}"`;
   if (record.by === 'gate') return ` — ${record.exit === null ? '실행 못 함' : `exit ${record.exit}`}${record.out ? `: ${clip(record.out, 120)}` : ''}`;
   const who = record.runner ? `[${record.runner}${record.model ? ` ${record.model}` : ''}] ` : '';
-  return record.why || who ? ` — ${who}${clip(record.why, 160)}` : '';
+  // Why a line did not pass is what it is mended from, and is said whole.
+  return record.why || who ? ` — ${who}${clip(record.why, record.result === 'pass' ? 160 : Infinity)}` : '';
 }
 
 function lineRow(line) {
@@ -1308,6 +1309,12 @@ export function renderStatus(view, { ids = null, allWords = false, compact = fal
   return out.join('\n');
 }
 
+/** One thing the owner entrusted, as a judge saw it. What is missing is what the work is mended from, and is said whole. */
+function itemRow(item) {
+  const most = item.result === 'present' ? 100 : Infinity;
+  return `${clip(item.item, most)}${item.where ? ` — ${clip(item.where, most)}` : ''}`;
+}
+
 /** The owner's words in this work, the last `most` of them, and the last look at what they entrusted. */
 function wordsRows(view, most) {
   if (!view.open) return [];
@@ -1319,7 +1326,7 @@ function wordsRows(view, most) {
   const items = view.asked.last?.items;
   if (Array.isArray(items) && items.length > 0) {
     out.push('', `맡긴 일에 대한 마지막 판정 (${stateWords(view.asked)})`);
-    for (const item of items) out.push(`  ${item.result} · ${clip(item.item, 100)}${item.where ? ` — ${clip(item.where, 100)}` : ''}`);
+    for (const item of items) out.push(`  ${item.result} · ${itemRow(item)}`);
   }
   return out;
 }
@@ -1381,7 +1388,7 @@ export function renderDone(view) {
   for (const line of passed) out.push(`  ${lineRow(line)}`, ...foundRows(line, '    '));
   // What the owner let through of what they had entrusted is said with the report, not left for them to recall.
   const left = view.asked.valid?.by === 'owner' ? (view.asked.valid.items ?? []).filter((item) => item.result !== 'present') : [];
-  if (left.length > 0) out.push(`    맡긴 것 가운데 없는 채로 넘긴 것 ${left.length}`, ...left.map((item) => `      - ${clip(item.item, 200)}${item.where ? ` — ${clip(item.where, 200)}` : ''}`));
+  if (left.length > 0) out.push(`    맡긴 것 가운데 없는 채로 넘긴 것 ${left.length}`, ...left.map((item) => `      - ${itemRow(item)}`));
   const skipped = view.stages.filter((stage) => stage.files.length === 0 && stage.seen === 0).map((stage) => stage.id);
   if (skipped.length > 0) out.push(`만들지 않은 단계: ${skipped.join(', ')}`);
   const unseen = view.lines.filter((line) => !line.blocks && line.force === 'done' && line.state !== 'pass');

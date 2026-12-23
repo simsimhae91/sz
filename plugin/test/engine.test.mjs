@@ -1912,6 +1912,39 @@ test('a non-empty agent transcript with no parseable assistant rows triggers a c
   }
 });
 
+test('what the work is mended from is shown whole: why a line did not pass, and what is missing of what was entrusted', () => {
+  const p = project(ONE);
+  try {
+    p.owner('만들어 줘');
+    p.sz('start', 'shelf/thing.md');
+    p.write('out/a.txt', 'v1');
+    const tail = (name) => `${'가 '.repeat(200)}${name}`;
+    p.judge(m1(p, 'fail', { why: tail('이유의-끝'), findings: [{ weight: 'blocks', where: 'out/a.txt', what: '틀렸다' }] }));
+    assert.match(p.sz('status').out, /이유의-끝/);
+    assert.match(p.sz('gate').out, /이유의-끝/);
+    p.write('out/a.txt', 'v2');
+    assert.match(p.sz('status').out, /이유의-끝/, 'what was found of the version before is still what it is mended from');
+
+    p.judge(m1(p, 'pass', { why: tail('통과한-이유의-끝') }), { agent_id: 'j2' });
+    assert.doesNotMatch(p.sz('status').out, /통과한-이유의-끝/, 'a passed line is not what is mended');
+
+    p.judge({
+      sz: 'verdict',
+      lines: [],
+      asked: { at: p.view().asked.at, items: [
+        { item: tail('있는-것'), result: 'present', where: tail('있는-자리') },
+        { item: tail('없는-것'), result: 'absent', where: tail('없는-까닭') },
+        { item: tail('모르는-것'), result: 'unsure', where: tail('모르는-까닭') },
+      ] },
+    }, { agent_id: 'j3' });
+    const { out } = p.sz('status');
+    for (const whole of ['없는-것', '없는-까닭', '모르는-것', '모르는-까닭']) assert.ok(out.includes(whole), whole);
+    for (const cut of ['있는-것', '있는-자리']) assert.equal(out.includes(cut), false, cut);
+  } finally {
+    p.done();
+  }
+});
+
 test('a judge line that returned cannot can be let through by the owner after checking it directly', () => {
   const p = project(ONE);
   try {
