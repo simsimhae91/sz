@@ -12,7 +12,7 @@
 
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ASKED, DO, LATER, NOT_THE_OWNER, OWNER, HEARD_KEPT, STALL_TELLS, activeJudges, append, circlingFor, circlingWords, findRoot, heardFile, heardOf, judgeTargets, keepReads, lastAssistantContext, look, openWork, placeIn, renderLeft, renderStatus, stopFingerprint } from '../engine/core.mjs';
+import { ASKED, DO, LATER, NOT_THE_OWNER, OWNER, HEARD_KEPT, STALL_TELLS, activeJudges, append, circlingFor, circlingWords, findRoot, heardFile, heardOf, judgeTargets, keepReads, lastAssistantContext, look, openWork, placeIn, renderLeft, renderStart, stopFingerprint } from '../engine/core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from '../engine/notify.mjs';
 import { VERDICT_SHAPE, readVerdict, recordVerdict } from '../engine/verdict.mjs';
 
@@ -52,7 +52,7 @@ function sessionStart(call) {
   if (!root || !openWork(root)) return;
   const view = look(root);
   if (!view.open) return;
-  reply({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${renderStatus(view, { compact: true })}\n\n(sz 가 이 폴더의 진행 중인 일을 줄여 알려 준 것이다. \`sz status\` 가 자세히 보여 준다.)` } });
+  reply({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: renderStart(view) } });
 }
 
 async function runBoundedNotify(root, newlyCapped = []) {

@@ -1315,14 +1315,20 @@ function itemRow(item) {
   return `${clip(item.item, most)}${item.where ? ` — ${clip(item.where, most)}` : ''}`;
 }
 
-/** The owner's words in this work, the last `most` of them, and the last look at what they entrusted. */
-function wordsRows(view, most) {
-  if (!view.open) return [];
+/** The owner's words in this work, the last `most` of them. */
+function saidRows(view, most) {
   const out = ['', '주인이 이번 일에 한 말 (친 그대로. 훅이 받아 적었고, "기록에서"는 sz 를 시작하기 전 세션의 기록에서 가져온 것)'];
   if (view.words.length === 0) out.push('  (없음)');
   const left = Math.max(0, view.words.length - most);
   if (left > 0) out.push(`  앞 ${left}개 생략 · 전체는 \`sz status --words\``);
   for (const said of view.words.slice(left)) out.push(`  ${when(said.heardAt ?? said.t)}${said.from ? ' 기록에서' : ''}  ${shown(said)}${contextNote(said)}`);
+  return out;
+}
+
+/** The owner's words, and the last look at what they entrusted. */
+function wordsRows(view, most) {
+  if (!view.open) return [];
+  const out = saidRows(view, most);
   const items = view.asked.last?.items;
   if (Array.isArray(items) && items.length > 0) {
     out.push('', `맡긴 일에 대한 마지막 판정 (${stateWords(view.asked)})`);
@@ -1378,6 +1384,53 @@ export function renderLeft(view) {
   group(LATER, '다른 줄이 통과한 뒤에 볼 것');
   if (view.circling) out.push(circlingWords(view));
   return out.join('\n');
+}
+
+// A hook's text reaches the model whole up to 10,000 characters. Of a longer one it is given the first 2,000 and the
+// name of a file: so it was in 140 real starts, and after 105 of them nothing opened the file or asked for the status.
+const START_MAX = 9_800;
+const START_WORDS_MAX = 3_000;
+const START_NOTE = '(sz 가 이 폴더의 진행 중인 일을 줄여 알려 준 것이다. `sz status` 가 자세히 보여 준다.)';
+
+/**
+ * What a new or compacted session is told of an open work: the whole picture while that fits, and else what it cannot
+ * go on without, in the order it matters: the owner's last words, what is left, what blocks, and only then the path.
+ */
+export function renderStart(view) {
+  const whole = `${renderStatus(view, { compact: true })}\n\n${START_NOTE}`;
+  if (whole.length <= START_MAX) return whole;
+
+  const head = [`sz · ${view.life.name} · ${STATUS[view.status]}`, ''];
+  let most = WORDS_SHOWN_COMPACT;
+  while (most > 1 && saidRows(view, most).join('\n').length > START_WORDS_MAX) most -= 1;
+  const tail = [...saidRows(view, most), '', START_NOTE];
+  let room = START_MAX - [...head, ...tail].join('\n').length;
+  const fit = (rows) => {
+    const out = [];
+    for (const [at, row] of rows.entries()) {
+      const rest = `  … ${rows.length - at}줄 더 · \`sz status\``;
+      if (row.length + rest.length + 2 > room) {
+        out.push(rest);
+        room = 0;
+        break;
+      }
+      out.push(row);
+      room -= row.length + 1;
+    }
+    return out;
+  };
+  const blocks = view.blocking.flatMap((line) => foundOf(line).filter((one) => one.weight === 'blocks').map((one) => `  ${line.id} · ${one.where ? `${one.where} — ` : ''}${one.what}`));
+  const passed = view.lines.filter((line) => line.blocks && line.state === 'pass').map((line) => line.id);
+  const refs = [...new Set(view.stages.flatMap((stage) => stage.refs.map((ref) => refPath(view, ref))))];
+  const body = fit([
+    ...renderLeft(view).split('\n'),
+    ...(blocks.length > 0 ? ['', '마지막 판정이 찾은 막는 것', ...blocks] : []),
+    ...(passed.length > 0 ? ['', `통과한 줄: ${passed.join(', ')}`] : []),
+    '',
+    `권장 경로: ${view.stages.map((stage) => `${stage.id} ${stage.files.length + stage.seen > 0 ? '있음' : '없음'}`).join(' · ')}`,
+    ...(refs.length > 0 ? [`refs: ${refs.join(', ')}`] : []),
+  ]);
+  return [...head, ...body, ...tail].join('\n');
 }
 
 /** Said once, when everything that blocks has passed: what was skipped is part of the report. */

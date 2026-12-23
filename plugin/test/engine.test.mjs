@@ -2340,6 +2340,46 @@ test('session start puts the last five owner words in front of the session and f
   p.done();
 });
 
+test('a large open work still reaches a new or compacted session whole: what is left, what blocks and the last words, within what a hook may say', () => {
+  // Above 10,000 characters Claude Code gives the model the first 2,000 and the name of a file.
+  const LIMIT = 10_000;
+  const start = (p) => p.hook('SessionStart', { source: 'compact' }).said.hookSpecificOutput.additionalContext;
+  const long = (text, times) => `${text} `.repeat(times).trim();
+  const work = (lines) => `# t\n## make\ngoal: 결과물이 있다\nartifact: out/**\nmust:\n${Array.from({ length: lines }, (_, k) => `- judge: ${long(`결과물의 ${k + 1}번째 약속이 지켜졌다`, 6)}`).join('\n')}\n`;
+
+  const p = project(work(40));
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  const found = (id, weight, what) => ({ id, at: p.line(id).hash, result: weight === 'blocks' ? 'fail' : 'pass', why: long(`${id} 를 이렇게 봤다`, 20), findings: Array.from({ length: 6 }, (_, k) => ({ weight, where: `out/a.txt:${k}`, what: long(`${what} ${k}`, 20) })) });
+  p.judge({ sz: 'verdict', lines: [...Array.from({ length: 38 }, (_, k) => found(`make.m${k + 1}`, 'noted', '넘긴 사실')), found('make.m39', 'blocks', '막는 사실')] });
+  for (const words of ['첫 단추는 왼쪽에 둔다', '이름은 나중에 정한다', '마지막으로 한 말']) p.owner(words);
+  assert.ok(p.sz('status').out.length > LIMIT, 'this work is a large one');
+
+  const told = start(p);
+  assert.ok(told.length <= LIMIT, `${told.length}`);
+  for (const [id, state] of [['make.m39', '통과 못 함'], ['make.m40', '본 적 없음'], ['asked', '본 적 없음']]) assert.match(told, new RegExp(`${state} · ${id.replace('.', '\\.')} `));
+  for (let k = 0; k < 6; k += 1) assert.ok(told.includes(`막는 사실 ${k}`), `what blocks is what it is mended from: ${k}`);
+  for (const words of ['첫 단추는 왼쪽에 둔다', '이름은 나중에 정한다', '마지막으로 한 말']) assert.ok(told.includes(words), words);
+  assert.match(told, /통과한 줄: make\.m1, make\.m2,/);
+  assert.match(told, /`sz status`/);
+  p.done();
+
+  // However much is left and however long the owner's words are, it is cut at a row, never by whoever carries it.
+  const huge = project(work(60));
+  huge.owner('만들어 줘');
+  huge.sz('start', 'shelf/thing.md');
+  huge.write('out/a.txt', 'v1');
+  for (let n = 1; n <= 5; n += 1) huge.owner(long(`긴 말 ${n}`, 1500));
+  huge.owner('짧은 마지막 말');
+  const cut = start(huge);
+  assert.ok(cut.length <= LIMIT, `${cut.length}`);
+  assert.match(cut, /본 적 없음 · make\.m1 /);
+  assert.match(cut, /줄 더 · `sz status`/);
+  assert.ok(cut.includes('짧은 마지막 말'));
+  huge.done();
+});
+
 test('what the entrusted look saw counts each path on its own: an ignored file beside a tracked one is still in the work', () => {
   const p = project('# t\n## make\ngoal: 결과물이 있다\nartifact: src/**\n');
   if (spawnSync('git', ['init', '-q'], { cwd: p.root }).status !== 0) return p.done();
