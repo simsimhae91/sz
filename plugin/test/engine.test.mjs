@@ -2715,3 +2715,20 @@ test("the owner's yes to a changed list is typed after the list was last confirm
   assert.equal(p.view().mustChange, null);
   p.done();
 });
+
+test('heard does not take in again what the hook heard, though the record stamps it a moment earlier', () => {
+  const p = project(THING);
+  p.owner('로그인 화면을 만들어 줘');
+  p.owner('버튼은 하나만');
+  p.sz('start', 'shelf/thing.md');
+  const row = (content, at) => JSON.stringify({ type: 'user', sessionId: 'test-session', cwd: p.root, timestamp: at, message: { role: 'user', content } });
+  const heard = p.view().words;
+  p.write('now.jsonl', [
+    row('이 일은 이렇게 시작했다', '2026-01-02T03:04:05.000Z'),
+    row('버튼은 하나만', '2026-01-02T03:05:05.000Z'),
+    ...heard.map((said) => row(said.text, new Date(Date.parse(said.heardAt) - 80).toISOString())),
+  ].join('\n'));
+  assert.equal(p.sz('heard', 'now.jsonl').code, 0);
+  assert.deepEqual(p.view().words.map((said) => said.text), ['이 일은 이렇게 시작했다', '버튼은 하나만', '로그인 화면을 만들어 줘', '버튼은 하나만'], 'the same words said on another day are another message');
+  p.done();
+});

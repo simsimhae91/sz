@@ -255,7 +255,9 @@ function heard(files) {
   const have = new Set(view.words.map((said) => `${said.heardAt ?? said.t}\n${said.text}`));
   for (const { file, log } of logs) {
     const { typed, elsewhere, byProgram } = typedIn(log, root);
-    const fresh = typed.filter((said) => !have.has(`${said.heardAt}\n${said.text}`));
+    // The hook stamps a message a moment after the session's record does.
+    const heardHere = (said) => view.words.some((one) => !one.from && one.text === said.text && Math.abs(Date.parse(one.heardAt ?? one.t) - Date.parse(said.heardAt)) < 10_000);
+    const fresh = typed.filter((said) => !have.has(`${said.heardAt}\n${said.text}`) && !heardHere(said));
     for (const said of fresh) {
       have.add(`${said.heardAt}\n${said.text}`);
       append(root, { type: 'said', ...said });
