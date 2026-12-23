@@ -376,6 +376,25 @@ test('which efforts there are is the model\'s to say: a word this harness never 
   }
 });
 
+test('what codex could not look at in its sandbox is pointed to the judge that is not in one, and that judge is not pointed to itself', async () => {
+  const p = setup();
+  try {
+    const cannot = { sz: 'verdict', lines: [{ id: 'make.m2', at: p.line('make.m2').hash, result: 'cannot', why: '앱 창을 띄울 수 없다', findings: [] }] };
+    const run = await p.szJudge(fakeCodex(p.root, 'ok', { verdict: cannot }).bin, ['make.m2']);
+    assert.equal(run.code, 1);
+    assert.match(run.out, /`sz:judge`/);
+    assert.match(p.szSync('gate').text.split('확인하지 못한 것')[1], /make\.m2[\s\S]*`sz:judge`/);
+
+    p.hook('SubagentStop', { agent_id: 'c1', agent_type: 'sz:judge', stop_hook_active: false, last_assistant_message: `\`\`\`json\n${JSON.stringify(cannot)}\n\`\`\`` });
+    assert.equal(p.line('make.m2').state, 'cannot');
+    const unseen = p.szSync('gate').text.split('확인하지 못한 것')[1];
+    assert.match(unseen, /make\.m2/);
+    assert.doesNotMatch(unseen, /`sz:judge`/);
+  } finally {
+    p.done();
+  }
+});
+
 test('a look has thirty minutes, and one that is cut off leaves all that was said along the way', async () => {
   const p = setup();
   try {

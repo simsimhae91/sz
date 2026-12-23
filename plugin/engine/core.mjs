@@ -1328,6 +1328,12 @@ const stallWords = (line) => `정체: ${line.id} — 같은 버전으로 같은 
 export const circlingWords = (view) => `같은 남은 목록으로 멈추려 한 것이 ${view.circling.tells}번이고, 그 사이 통과한 줄이 없다. 같은 방법을 되풀이하지 말고 방법을 바꾸거나, 무엇이 막혔는지 주인에게 말한다.`;
 const LAST_LOOK = '마지막에 보는 줄이다. 다른 막는 줄이 모두 통과한 뒤에 본다';
 const LATER_STAGE = '앞선 단계의 막는 줄이 통과한 뒤에 본다';
+/** Who can still look at a line a judge had no means to look at. What codex's sandbox lacks, a judge outside it has. */
+export const cannotWords = (id, runner) => [
+  '판정자가 확인하지 못했다.',
+  ...(runner === 'codex' ? ['앱 창이나 인터넷처럼 codex 의 샌드박스에 없는 것이 필요하면, 프로젝트에서 바로 보는 서브에이전트 `sz:judge` 에 이 줄의 id 만 주어 보게 한다.'] : []),
+  `환경을 고쳐 \`sz judge ${id}\` 로 다시 보거나, 주인이 직접 확인하고 친 말이 있은 뒤에 \`sz answer yes ${id}\` 로 넘긴다`,
+].join(' ');
 const laterWords = (line) => (line.key === ASKED.key ? LAST_LOOK : LATER_STAGE);
 const WHOLE = '맡긴 것이 작업물에 다 있다고 볼 때 `sz judge asked` 로 본다(Codex 를 못 쓸 때만 `sz:judge`). 빠진 것이 있으면 그것부터 만든다';
 const HOW = {
@@ -1354,7 +1360,7 @@ export function renderLeft(view) {
         if (line.stall) out.push(`    ${stallWords(line)}`);
         if (who === DO) out.push(`    ${line.kind === 'ask' ? (line.files.length === 0 ? '주인이 볼 것이 아직 없다' : '주인이 아니라고 했다. 고친 뒤 다시 묻는다') : line.waived ? `이전 버전에서 주인이 넘긴 줄이다. \`sz judge ${line.id}\` 로 다시 보거나, 주인이 지금 버전을 보고 친 말이 있은 뒤에 \`sz answer yes ${line.id}\` 로 다시 넘긴다` : line.key === ASKED.key ? WHOLE : HOW[line.kind]}`);
         else if (who === OWNER) out.push(`    ${line.capped ? heldWords(line) : HOW.ask}`);
-        else if (who === CANNOT && line.kind === 'judge') out.push(`    판정자가 확인하지 못했다. 환경을 고쳐 \`sz judge ${line.id}\` 로 다시 보거나, 주인이 직접 확인하고 친 말이 있은 뒤에 \`sz answer yes ${line.id}\` 로 넘긴다`);
+        else if (who === CANNOT && line.kind === 'judge') out.push(`    ${cannotWords(line.id, line.last?.runner)}`);
         else if (who === LATER) out.push(`    ${laterWords(line)}`);
       }
     }

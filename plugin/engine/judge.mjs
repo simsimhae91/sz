@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ASKED, CANNOT, HELD_ENV, carryReads, readsOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
+import { ASKED, CANNOT, HELD_ENV, cannotWords, carryReads, readsOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from './notify.mjs';
 import { readVerdict, recordVerdict } from './verdict.mjs';
 import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexKnows, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
@@ -479,6 +479,7 @@ export async function judge(argv, env = process.env) {
       say(`${RESULT_LABEL[row.result] ?? row.result} · ${row.id} · codex(${ask.model}, ${effort}, ${seconds}초, 명령 ${events.commands}회)${lateTag}${counts ? ` · ${counts}` : ''}${row.why ? ` — ${row.why}` : ''}`);
       for (const one of blocks) say(`    [막는 것] ${one.where ? `${one.where} — ` : ''}${one.what}`);
       for (const one of noted) say(`    [넘긴 것] ${one.where ? `${one.where} — ` : ''}${one.what}`);
+      if (row.result === 'cannot') say(`    ${cannotWords(row.id, row.runner)}`);
     }
     if (wrong.length > 0) warn(`sz judge: ${wrong.join('\n')}`);
     const unanswered = targetIds.filter((id) => !recorded.some((row) => row.id === id));
