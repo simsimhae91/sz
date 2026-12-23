@@ -208,6 +208,8 @@ async function store(env, id, value) {
   const trust = (await has(env, id)) ? [] : ['-T', '/usr/bin/security'];
   // Every word is [A-Za-z0-9._/:-] by construction, so the line parser of `security -i` sees plain words.
   const command = ['add-generic-password', '-U', '-s', SERVICE, '-a', id, '-l', `studio-zero:${id}`, ...trust, '-X', hex].join(' ');
+  // `security -i` reads 4095 characters of a line and runs the rest as a command of its own.
+  if (command.length > 4095) throw new KeysError(`거절: 값이 너무 깁니다(${value.length}자). 키체인 명령이 한 줄에 받는 길이를 넘어 넣지 않았습니다. 전에 넣은 값은 그대로입니다.`);
   const ran = await security(env, ['-i'], `${command}\n`);
   // Should `security -i` ever echo its input on an error, what is quoted from it carries no form of the value.
   const res = { ...ran, stderr: [hex, kept, value].reduce((text, form) => (form.length >= 4 ? text.split(form).join('[값 가림]') : text), ran.stderr) };
@@ -220,15 +222,22 @@ async function store(env, id, value) {
 /** Every form a value can take in what a command prints: as kept, as put in an address, as put in a JSON string. */
 function formsOf(secrets) {
   const forms = [];
+  // Inside a longer base64 text (`id:secret` in a Basic header) a value starts at one of three places in a group of four.
+  const base64 = (value) => [0, 1, 2].map((lead) => {
+    const bytes = Buffer.concat([Buffer.alloc(lead), Buffer.from(value)]);
+    return bytes.toString('base64').slice(Math.ceil((lead * 4) / 3), Math.floor((bytes.length * 4) / 3));
+  });
   for (const { env, value } of secrets) {
-    for (const form of new Set([value, encodeURIComponent(value), new URLSearchParams({ k: value }).toString().slice(2), JSON.stringify(value).slice(1, -1)])) {
+    const coded = base64(value);
+    const lines = value.includes('\n') ? value.split(/\r?\n/).filter((line) => line.trim().length >= 8) : [];
+    for (const form of new Set([value, encodeURIComponent(value), new URLSearchParams({ k: value }).toString().slice(2), JSON.stringify(value).slice(1, -1), ...coded, ...coded.map((text) => text.replaceAll('+', '-').replaceAll('/', '_')), ...lines])) {
       if (form.length >= 4) forms.push({ env, form });
     }
   }
   // Longer forms first, so that one holding another is taken out whole.
   return forms.sort((a, b) => b.form.length - a.form.length);
 }
-const hide = (text, forms) => forms.reduce((shown, { env, form }) => shown.split(form).join(`[${env}: 가림]`), text);
+const hide = (text, forms) => forms.reduce((shown, { env, form }) => shown.split(form).join(Buffer.from(`[${env}: 가림]`, 'utf8').toString('latin1')), text);
 
 /** `NAME=id … -- command …`. A word that is not NAME=id is refused without repeating what follows its `=`. */
 function parseRun(words) {
@@ -310,28 +319,30 @@ async function run(env, words) {
     else secrets.push({ env: binding.env, value });
   }
   if (missing.length > 0) throw new KeysError(`없음: 명령을 시작하지 않았습니다.\n${missingText([...new Set(missing)], [])}`);
-  const forms = formsOf(secrets);
+  const bytes = (text) => Buffer.from(text, 'utf8').toString('latin1');
+  const forms = formsOf(secrets).map(({ env: name, form }) => ({ env: name, form: bytes(form) }));
   const child = spawn(command[0], command.slice(1), { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, ...Object.fromEntries(secrets.map((s) => [s.env, s.value])) } });
   // Whoever ends this process by the id they kept ends the command with it.
   const forward = (signal) => () => {
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    else process.exit(128 + constants.signals[signal]); // it ended, and something it started still holds the pipe
   };
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, forward(signal));
   // Whole lines are passed on, so that a value cut in two by the pipe is still found.
   const pass = (stream, out) =>
     new Promise((done) => {
       let held = '';
-      stream.setEncoding('utf8');
+      stream.setEncoding('latin1'); // one character a byte: what is not UTF-8 is passed on as it came
       stream.on('data', (chunk) => {
         held += chunk;
         const cut = held.lastIndexOf('\n');
         if (cut >= 0) {
-          out.write(hide(held.slice(0, cut + 1), forms));
+          out.write(hide(held.slice(0, cut + 1), forms), 'latin1');
           held = held.slice(cut + 1);
         }
       });
       stream.on('end', () => {
-        if (held !== '') out.write(hide(held, forms));
+        if (held !== '') out.write(hide(held, forms), 'latin1');
         done();
       });
     });

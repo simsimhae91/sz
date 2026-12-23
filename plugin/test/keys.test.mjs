@@ -295,3 +295,67 @@ test('an item that sz did not write is a failure that says so, not a value', (t)
   assert.equal(p.keys(['nonsense']).code, 1);
   assert.equal(p.keys([]).code, 0);
 });
+
+test('a value too long for one line of `security -i` is refused before anything is stored, and none of it is said', (t) => {
+  const p = place();
+  t.after(p.done);
+  assert.equal(p.keys(['set', 'login/google/service-account'], { input: SECRET }).code, 0);
+  const long = Array.from({ length: 1700 }, (_, i) => String.fromCharCode(97 + ((i * 7 + (i >> 4)) % 26))).join('');
+  const set = p.keys(['set', 'login/google/service-account'], { input: long });
+  const said = /unknown command "([0-9a-f]+)/.exec(set.err)?.[1] ?? '';
+  assert.equal(said, '', 'no piece of the value comes back');
+  assert.equal(set.code, 1, set.text);
+  assert.equal(p.security.kept()['studio-zero login/google/service-account'].value, stored(SECRET), 'the key that was there stays');
+});
+
+test('run hides a key where a command prints it in base64: a Basic header holds id:secret', (t) => {
+  const p = place();
+  t.after(p.done);
+  p.security.put('login/kakao/client-secret', stored(SECRET));
+  for (const id of ['1', '12', '123']) {
+    const ran = p.keys(['run', 'S=login/kakao/client-secret', '--', process.execPath, '-e', `console.log('> Authorization: Basic ' + Buffer.from('${id}:' + process.env.S).toString('base64'))`]);
+    assert.equal(ran.code, 0, ran.text);
+    assert.equal(Buffer.from(/Basic (\S+)/.exec(ran.out)[1], 'base64').toString('latin1').includes(SECRET), false, ran.out);
+    assert.match(ran.out, /\[S: 가림\]/);
+  }
+});
+
+test('run hides a key of several lines also when its lines come one at a time', (t) => {
+  const p = place();
+  t.after(p.done);
+  const lines = ['-----BEGIN PRIVATE KEY-----', 'MIGHAgEAMBMGByqGSM49AgEGmadeUpFirstLine0123456789', 'madeUpSecondLine9876543210abcdefghijklmnopqrstuv', '-----END PRIVATE KEY-----'];
+  p.security.put('login/apple/private-key', stored(lines.join('\n')));
+  const ran = p.keys(['run', 'KEY=login/apple/private-key', '--', process.execPath, '-e', "(async () => { for (const line of process.env.KEY.split('\\n')) { process.stdout.write(line + '\\n'); await new Promise((d) => setTimeout(d, 60)); } })()"]);
+  assert.equal(ran.code, 0, ran.text);
+  for (const line of lines.slice(1, 3)) assert.equal(ran.out.includes(line), false, ran.out);
+});
+
+test('run ends when it is ended, also when the command has ended and something it started still runs', async (t) => {
+  const p = place();
+  t.after(p.done);
+  p.security.put('login/kakao/client-secret', stored(SECRET));
+  const keys = spawn(BIN, ['run', 'S=login/kakao/client-secret', '--', 'sh', '-c', 'sleep 20 & echo $!'], { env: p.env, stdio: ['ignore', 'pipe', 'ignore'] });
+  const left = Number(await new Promise((done, fail) => { keys.stdout.once('data', (chunk) => done(String(chunk))); keys.once('exit', () => fail(new Error('it never started'))); }));
+  t.after(() => {
+    for (const pid of [left, keys.pid]) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  });
+  await new Promise((done) => setTimeout(done, 500));
+  const ended = new Promise((done) => keys.once('exit', (code) => done(code)));
+  keys.kill('SIGTERM');
+  assert.equal(await Promise.race([ended, new Promise((done) => setTimeout(done, 3000, 'still running'))]), 143);
+});
+
+test('run passes on what is not UTF-8 as it came', (t) => {
+  const p = place();
+  t.after(p.done);
+  p.security.put('login/kakao/client-secret', stored(SECRET));
+  const bytes = Buffer.from('89504e470d0a1a0afffeb0a1b3aa0a', 'hex');
+  const ran = spawnSync(BIN, ['run', 'S=login/kakao/client-secret', '--', process.execPath, '-e', `process.stdout.write(Buffer.from('${bytes.toString('hex')}', 'hex'))`], { env: p.env, input: '' });
+  assert.deepEqual(ran.stdout, bytes);
+});
