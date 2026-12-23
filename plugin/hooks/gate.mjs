@@ -251,7 +251,9 @@ function stop(call) {
   };
   const mineAll = view.blocking.filter((line) => line.who === DO);
   const running = mineAll.filter(isRunning);
-  const uncovered = mineAll.filter((line) => !isRunning(line));
+  // What was entrusted may be looked at beside the lines now being judged, and need not: the session is told of it when
+  // they are done. Told now, the one telling is spent and nobody says it at the stop that matters.
+  const uncovered = mineAll.filter((line) => !isRunning(line) && !(running.length > 0 && line.key === ASKED.key && line.state !== 'fail'));
   const runningKeys = new Set(running.map((line) => line.key));
   // A line that has had its looks waits for the owner, and the session is the one who has to put it to them: it
   // is told so once, like a list, even when nothing else is left for it to do.

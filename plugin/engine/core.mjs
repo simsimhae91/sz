@@ -1095,9 +1095,10 @@ export function look(root) {
     // owner is not held for it. A line nobody had the means to look at does not make it wait: the work is as whole
     // as it can be made here. A look of this version that found something missing is the session's to mend. Once it has
     // been looked at in this work, a mended version is looked at once and not three times in a row: where all that is
-    // left are lines a judge has seen in an earlier version, they and it go together, whatever their stage.
+    // left are lines a judge has passed in an earlier version, they and it go together, whatever their stage. Beside a
+    // line last seen failing it would only use up its looks.
     const open = view.lines.filter((line) => line.blocks && line.state !== 'pass' && line.state !== 'cannot');
-    const together = lastAsked !== null && open.every((line) => line.kind === 'judge' && line.state === 'stale' && !line.capped);
+    const together = lastAsked !== null && open.every((line) => line.kind === 'judge' && line.state === 'stale' && line.last?.result === 'pass');
     const more = (open.length > 0 && !together) || view.mustChange !== null || life.errors.length > 0;
     // While an earlier touched stage still has an open blocking line, later stages still block completion (`blocks: true`)
     // but wait as `later` instead of pulling the session ahead before the earlier stage passes. Untouched earlier stages

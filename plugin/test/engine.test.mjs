@@ -3,13 +3,13 @@
 // event: prompt / source / agent_type + last_assistant_message / stop_hook_active).
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CONTEXT_MAX_CHARS, counts, filesOf, forget, hashOf, isCatchAllGlob, judgeTargets, look, parse, specificDiskFiles, workFiles } from '../engine/core.mjs';
+import { CONTEXT_MAX_CHARS, counts, filesOf, forget, hashOf, isCatchAllGlob, judgeTargets, look, parse, specificDiskFiles, startJudgeMarker, workFiles } from '../engine/core.mjs';
 import { readVerdict } from '../hooks/gate.mjs';
 
 const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1063,6 +1063,47 @@ test('once what was entrusted has been looked at, a mended work is looked at onc
   // What a look of this version found is mended first.
   p.judge({ sz: 'verdict', lines: [{ id: 'draft.m1', at: p.line('draft.m1').hash, result: 'fail', why: '모자라다', findings: [{ weight: 'blocks', where: 'draft.md', what: '빠진 것이 있다' }] }] });
   assert.deepEqual(who(), { 'draft.m1': 'do', 'make.m1': 'later', asked: 'later' });
+  p.done();
+});
+
+// Both found by a reviewer 2026-12-23 in the change above.
+test('stop: while the other lines are being judged, the last look is not asked for, and it is once they have passed', () => {
+  const p = project('# t\n## make\ngoal: 결과물이 있다\nartifact: out/**\nmust:\n- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n');
+  p.owner('결과물과 설명서를 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', '결과물');
+  const made = () => p.judge({ sz: 'verdict', lines: [{ id: 'make.m1', at: p.line('make.m1').hash, result: 'pass', why: '쓸 수 있다' }] });
+  made();
+  p.judge({ sz: 'verdict', lines: [], asked: { at: p.view().asked.at, items: [{ item: '설명서를 만든다', result: 'absent', where: '없다' }], saw: [] } });
+  p.write('out/guide.txt', '설명서');
+  const judge = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', 'sz', 'judge'], { stdio: 'ignore' });
+  const looking = startJudgeMarker(p.root, [p.line('make.m1')], 900_000, { ...process.env, SZ_RUN_DIR: join(p.root, '.running') });
+  const marker = join(p.root, '.running', readdirSync(join(p.root, '.running'), { recursive: true }).find((name) => name.endsWith('.json')));
+  writeFileSync(marker, JSON.stringify({ ...JSON.parse(readFileSync(marker, 'utf8')), pid: judge.pid }));
+  assert.equal(p.stop().said?.decision, undefined, 'the session waits for the judge it sent');
+  made();
+  looking.remove();
+  judge.kill();
+  const left = p.stop().said;
+  assert.equal(left.decision, 'block');
+  assert.match(left.reason, /asked/);
+  p.done();
+});
+
+test('what was entrusted does not use up its looks while another line keeps failing', () => {
+  const p = project('# t\n## make\ngoal: 결과물이 있다\nartifact: out/**\nmust:\n- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n');
+  p.owner('결과물과 설명서를 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', '결과물');
+  const made = (result) => p.judge({ sz: 'verdict', lines: [{ id: 'make.m1', at: p.line('make.m1').hash, result, why: '써 봤다', findings: result === 'fail' ? [{ weight: 'blocks', where: 'out/a.txt', what: '쓸 수 없다' }] : [] }] });
+  const targets = () => judgeTargets(p.view(), []).targets.map((line) => line.id);
+  made('pass');
+  p.judge({ sz: 'verdict', lines: [], asked: { at: p.view().asked.at, items: [{ item: '설명서를 만든다', result: 'absent', where: '없다' }], saw: [] } });
+  p.write('out/a.txt', '고친 결과물');
+  assert.deepEqual(targets(), ['make.m1', 'asked']);
+  made('fail');
+  p.write('out/a.txt', '다시 고친 결과물');
+  assert.deepEqual(targets(), ['make.m1'], 'a line that was last seen failing is looked at alone');
   p.done();
 });
 
