@@ -65,7 +65,7 @@ if (MODE === 'no-such-effort') {
   say({ type: 'turn.failed', error: { message } });
   process.exit(1);
 }
-if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
+if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); await new Promise((end) => setTimeout(end, 60_000)); process.exit(1); }
 if (OPTS.build) writeFileSync(join(copyDir, OPTS.build), 'built by the judge');
 if (OPTS.probe) {
   const { spawnSync } = await import('node:child_process');

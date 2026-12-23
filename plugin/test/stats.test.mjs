@@ -14,7 +14,7 @@ const PLUGIN = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 function project(life) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sz-stats-')));
-  const env = { ...process.env, SZ_HEARD_DIR: join(root, '.heard'), CLAUDE_CODE_SESSION_ID: 'stats', SZ_NTFY_DISABLE: '1' };
+  const env = { ...process.env, SZ_HEARD_DIR: join(root, '.heard'), SZ_RUN_DIR: join(root, '.running'), CLAUDE_CODE_SESSION_ID: 'stats', SZ_NTFY_DISABLE: '1' };
   const write = (path, text) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

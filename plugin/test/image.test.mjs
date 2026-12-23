@@ -125,7 +125,7 @@ const png = (w, h, kind, fill = 0x77) => {
 };
 const say = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
 say({ type: 'thread.started', thread_id: 'thread-1' });
-if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
+if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); await new Promise((end) => setTimeout(end, 60_000)); process.exit(1); }
 const name = /working directory as (\\S+\\.png)/.exec(input)[1];
 const [, targetW, targetH] = /target (\\d+)x(\\d+)/.exec(input).map(Number);
 const w = CFG.width ?? targetW;
