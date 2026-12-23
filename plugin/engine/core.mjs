@@ -536,10 +536,25 @@ export function openWork(root) {
   return started !== -1 && records.findLastIndex((record) => record.type === 'done') < started;
 }
 
+/** Whether the file ends in the middle of a line: one that was being written when something stopped it. */
+function cutShort(file) {
+  let fd = null;
+  try {
+    fd = openSync(file, 'r');
+    const { size } = statSync(file);
+    const end = Buffer.alloc(1);
+    return size > 0 && readSync(fd, end, 0, 1, size - 1) === 1 && end[0] !== 10;
+  } catch {
+    return false; // no ledger yet
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
 export function append(root, record) {
   mkdirSync(join(root, '.sz'), { recursive: true });
   const whole = { t: new Date().toISOString(), ...record };
-  appendFileSync(join(root, LEDGER), `${JSON.stringify(whole)}\n`);
+  appendFileSync(join(root, LEDGER), `${cutShort(join(root, LEDGER)) ? '\n' : ''}${JSON.stringify(whole)}\n`);
   return whole;
 }
 

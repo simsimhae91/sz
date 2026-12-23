@@ -2732,3 +2732,14 @@ test('heard does not take in again what the hook heard, though the record stamps
   assert.deepEqual(p.view().words.map((said) => said.text), ['이 일은 이렇게 시작했다', '버튼은 하나만', '로그인 화면을 만들어 줘', '버튼은 하나만'], 'the same words said on another day are another message');
   p.done();
 });
+
+test('a line cut short as it was written takes nothing that comes after it along', () => {
+  const p = project(THING);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  appendFileSync(join(p.root, '.sz/ledger.jsonl'), '{"t":"2026-01-02T03:04:05.000Z","type":"told","sig":"ab');
+  p.owner('색은 파랑으로');
+  assert.deepEqual(p.view().words.map((said) => said.text), ['만들어 줘', '색은 파랑으로']);
+  assert.equal(p.view().unread, 1, 'only the line that was cut is lost');
+  p.done();
+});
