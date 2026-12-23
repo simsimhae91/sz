@@ -245,11 +245,10 @@ export async function notifyCapped(root, view, candidates, env = process.env, op
     if (!Array.isArray(candidates) || candidates.length === 0) return { sent: [], missed: null };
     if (env.SZ_NTFY_DISABLE === '1') return { sent: [], missed: null };
 
-    const initial = look(root);
-    if (!initial.open) return { sent: [], missed: null };
+    if (!view.open) return { sent: [], missed: null };
     const hasEligible = candidates.some((item) => {
-      const line = item.key === ASKED.key ? initial.asked : initial.lines.find((one) => one.key === item.key || one.id === item.id);
-      return Boolean(line && line.blocks && line.capped && !hasNotifiedInEpoch(initial, line.key, line.id));
+      const line = item.key === ASKED.key ? view.asked : view.lines.find((one) => one.key === item.key || one.id === item.id);
+      return Boolean(line && line.blocks && line.capped && !hasNotifiedInEpoch(view, line.key, line.id));
     });
     if (!hasEligible) return { sent: [], missed: null };
 
@@ -258,7 +257,7 @@ export async function notifyCapped(root, view, candidates, env = process.env, op
       if (loaded.reason === 'disabled' || (loaded.reason === 'no-topic' && !loaded.detail)) {
         return { sent: [], missed: null };
       }
-      const missed = recordNotifyMiss(root, initial, loaded.reason, loaded.detail);
+      const missed = recordNotifyMiss(root, view, loaded.reason, loaded.detail);
       return { sent: [], missed };
     }
     const { config } = loaded;

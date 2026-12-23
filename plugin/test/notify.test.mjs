@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { append, look } from '../engine/core.mjs';
+import { append, counts, look } from '../engine/core.mjs';
 import { stats } from '../eval/stats.mjs';
 import { WAIT_EXIT_TIMEOUT, computeNonce, epochIndexOf, notifyCapped } from '../engine/notify.mjs';
 
@@ -644,6 +644,12 @@ test('11. Keychain error on server or token cancels send without ntfy.sh fallbac
     const okRun = await p.szAsync(['judge', 'make.m1']);
     assert.equal(okRun.code, 2);
     assert.equal(ntfy.posts.length, 1);
+
+    // Whoever calls has just looked: a line already told of is known from that look, and the files are not walked again.
+    const told = p.view();
+    const walks = counts.walks;
+    assert.deepEqual(await notifyCapped(p.project, told, [{ id: line.id, key: line.key, hash: line.hash }], { ...process.env, SZ_KEYS_SECURITY: p.sec.path }), { sent: [], missed: null });
+    assert.equal(counts.walks, walks);
 
     // sz wait with server or token Keychain error exits 3 (never falls back to ntfy.sh or unauthenticated).
     const waitServerDenied = await p.szAsync(['wait', '--once'], { FAKE_SECURITY_DENY_KEY: 'notify/ntfy/server' });
