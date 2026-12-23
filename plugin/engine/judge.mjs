@@ -24,7 +24,6 @@ export const LOW_EFFORT = 'low';
 export const DEFAULT_EFFORT = 'medium';
 export const HIGH_EFFORT = 'high';
 const RUNNERS = ['codex'];
-const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
 const TIMEOUT_MS = 1_800_000;
 const OUTPUT_LIMIT = 2_000_000;
 // Warn (non-blocking) if any watched file was modified within 5s before snapshotting: longer than APFS clone time,
@@ -47,7 +46,8 @@ const OWN_PORTS = [
   '-c', `features.${PROXY}={enabled=true,allow_local_binding=true,domains={"localhost"="allow","127.0.0.1"="allow","::1"="allow"}}`,
 ];
 
-const USAGE = `쓰는 법: sz judge [<id> …] [--with codex] [--model <모델>] [--effort low|medium|high|xhigh]
+const USAGE = `쓰는 법: sz judge [<id> …] [--with codex] [--model <모델>] [--effort <단계>]
+  --effort 는 모델이 받는 단계를 그대로 넘긴다(low, medium, high, xhigh, max …). 받지 않는 단계면 codex 가 되는 것을 말하고 끝난다.
   기본값: --with ${DEFAULT_RUNNER} --model ${DEFAULT_MODEL} --effort ${DEFAULT_EFFORT} (done: 권장 줄은 자동 ${LOW_EFFORT}, asked 와 주인이 다시 보라고 한 capped 줄은 자동 ${HIGH_EFFORT})
   프로젝트의 임시 사본(APFS copy-on-write)에서 독립 판정자를 실행하고 결과를 원본 장부에 적는다.
   유저의 ~/.codex/config.toml 과 rules 는 읽지 않으며 ChatGPT 구독 로그인으로만 실행한다(샌드박스 밖 실행 필요).
@@ -84,7 +84,8 @@ function readAsk(argv) {
   const model = (values.model ?? DEFAULT_MODEL).trim();
   if (model === '') return { error: '--model 값이 비어 있다.' };
   const effort = values.effort === undefined ? null : values.effort.trim().toLowerCase();
-  if (effort !== null && !EFFORTS.includes(effort)) return { error: `--effort ${values.effort}: ${EFFORTS.join(', ')} 가운데 하나여야 한다.` };
+  // Which levels there are is the model's to say, and a new model brings new ones. Only its shape is checked here.
+  if (effort !== null && !/^[a-z]+$/.test(effort)) return { error: `--effort ${values.effort}: 단계 이름 한 낱말이어야 한다.` };
   const ids = [...new Set(positionals.map((id) => id.trim()).filter(Boolean))];
   return { runner, model, effort, ids };
 }

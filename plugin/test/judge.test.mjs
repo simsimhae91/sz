@@ -58,6 +58,13 @@ if (args[0] === 'login') {
 const say = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
 say({ type: 'thread.started', thread_id: 'thread-1' });
 for (const text of OPTS.says ?? []) say({ type: 'item.completed', item: { id: 's', type: 'agent_message', text } });
+if (MODE === 'no-such-effort') {
+  // As the service answered codex 0.177.4 on 2026-12-23, with no token spent.
+  const message = "Invalid value: 'most'. Supported values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and 'max'.";
+  say({ type: 'error', message });
+  say({ type: 'turn.failed', error: { message } });
+  process.exit(1);
+}
 if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
 if (OPTS.build) writeFileSync(join(copyDir, OPTS.build), 'built by the judge');
 if (OPTS.probe) {
@@ -351,6 +358,24 @@ test('a verdict is of what the copy held, whatever the judge writes as its versi
 
 const TWO_LINES = LIFE.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다', '- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n- judge: 결과물의 부분들이 서로 어긋나지 않는다');
 
+test('which efforts there are is the model\'s to say: a word this harness never heard of goes to codex, and its refusal is shown', async () => {
+  const p = setup();
+  try {
+    const verdict = { sz: 'verdict', lines: [{ id: 'make.m2', result: 'pass', why: '봤다', findings: [] }] };
+    const codex = fakeCodex(p.root, 'ok', { verdict });
+    assert.equal((await p.szJudge(codex.bin, ['make.m2', '--effort', 'max'])).code, 0);
+    assert.ok(codex.calls().find((call) => call.args[0] === 'exec').args.includes('model_reasoning_effort="max"'));
+    assert.equal(p.ledger().findLast((row) => row.id === 'make.m2').effort, 'max');
+
+    p.write('out/a.txt', 'again');
+    const refused = await p.szJudge(fakeCodex(p.root, 'no-such-effort').bin, ['make.m2', '--effort', 'most']);
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /Supported values are/);
+  } finally {
+    p.done();
+  }
+});
+
 test('a look has thirty minutes, and one that is cut off leaves all that was said along the way', async () => {
   const p = setup();
   try {
@@ -501,7 +526,7 @@ test('auth refusal, sandbox EPERM, bad flags, non-judge line, and capped line st
 
     // Bad flags & non-judge line: exit 2 before login check.
     const codexOk = fakeCodex(p.root, 'ok', { verdict: { sz: 'verdict', lines: [] } });
-    assert.equal((await p.szJudge(codexOk.bin, ['make.m2', '--effort', 'ultra'])).code, 2);
+    assert.equal((await p.szJudge(codexOk.bin, ['make.m2', '--effort', 'high" -c x="'])).code, 2, 'an effort is one word');
     assert.equal((await p.szJudge(codexOk.bin, ['make.m2', '--with', 'other'])).code, 2);
     assert.equal((await p.szJudge(codexOk.bin, ['make.m1'])).code, 2);
     assert.equal(codexOk.calls().length, 0);
