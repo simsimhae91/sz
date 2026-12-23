@@ -154,6 +154,7 @@ export function codexWords(out) {
 
 /** Every process under this one. Codex starts each command in a session of its own, out of reach of a signal to codex's group. */
 function under(pid) {
+  if (!(pid > 1)) return [];
   const rows = (spawnSync('/bin/ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout ?? '').split('\n').map((row) => row.trim().split(/\s+/).map(Number));
   const found = [pid];
   for (const one of found) for (const [id, parent] of rows) if (parent === one) found.push(id);
