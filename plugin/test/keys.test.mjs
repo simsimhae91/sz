@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sz-keys');
+const KEYS = new URL('../tools/keys.mjs', import.meta.url).href;
 // Made up, long and odd enough that finding one anywhere can only mean it was put there.
 const SECRET = 'kakao-secret-Zq81x/Vw0+pLm3=';
 const OTHER = 'GOCSPX-made-up-Rt5uYh2Kd9';
@@ -21,6 +22,8 @@ function fakeSecurity(root) {
   mkdirSync(bin, { recursive: true });
   const store = join(root, 'store.json');
   const calls = join(root, 'calls.jsonl');
+  const waits = join(root, 'waits');
+  const answer = join(root, 'answer');
   writeFileSync(store, '{}');
   writeFileSync(
     join(bin, 'security'),
@@ -31,6 +34,13 @@ const mode = process.env.FAKE_SECURITY || 'ok';
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 if (mode === 'denied') { process.stderr.write('security: SecKeychainSearchCopyNext: Operation not permitted\\n'); process.exit(1); }
+if (mode === 'window') {
+  // Behind a window of macOS: it answers only once the owner has, here once the file is there.
+  fs.appendFileSync(${JSON.stringify(waits)}, process.pid + '\\n');
+  const until = Date.now() + 60_000;
+  while (!fs.existsSync(${JSON.stringify(answer)}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  fs.appendFileSync(${JSON.stringify(waits)}, process.pid + ' answered\\n');
+}
 const kept = JSON.parse(fs.readFileSync(STORE, 'utf8'));
 const opt = (list, flag) => list[list.indexOf(flag) + 1];
 if (args[0] === 'find-generic-password') {
@@ -44,11 +54,13 @@ if (args[0] === '-i') {
   let input = '';
   process.stdin.on('data', (chunk) => (input += chunk));
   process.stdin.on('end', () => {
+    fs.appendFileSync(${JSON.stringify(join(root, 'lines'))}, input.replace(/ -X .*/, '') .trim() + '\\n');
     if (mode === 'deny-write') { process.stderr.write('security: SecKeychainItemCreateFromContent (<default>): Write permissions error.\\n'); process.exit(0); }
     if (mode === 'echo') { process.stderr.write('security: could not run: ' + input); process.exit(1); }
     const words = input.trim().split(' ');
     if (words[0] !== 'add-generic-password') process.exit(1);
-    kept[opt(words, '-s') + ' ' + opt(words, '-a')] = { value: Buffer.from(opt(words, '-X'), 'hex').toString('ascii'), label: opt(words, '-l'), trusted: opt(words, '-T'), update: words.includes('-U') };
+    const at = opt(words, '-s') + ' ' + opt(words, '-a');
+    kept[at] = { value: Buffer.from(opt(words, '-X'), 'hex').toString('ascii'), label: opt(words, '-l'), trusted: words.includes('-T') ? opt(words, '-T') : kept[at]?.trusted, update: words.includes('-U') };
     fs.writeFileSync(STORE, JSON.stringify(kept));
     process.exit(0);
   });
@@ -64,6 +76,8 @@ if (args[0] === '-i') {
       kept[`studio-zero ${id}`] = { value };
       writeFileSync(store, JSON.stringify(kept));
     },
+    waits: () => (existsSync(waits) ? readFileSync(waits, 'utf8').trim().split('\n') : []),
+    answer: () => writeFileSync(answer, ''),
     calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []),
   };
 }
@@ -93,7 +107,54 @@ test('set stores what comes on stdin as the earlier version did (studio-zero, sz
   for (const form of [SECRET, stored(SECRET), Buffer.from(stored(SECRET), 'ascii').toString('hex')]) assert.equal(every.includes(form), false, 'no argument list holds the value in any form');
   assert.equal(set.text.includes(SECRET), false);
   // The write is confirmed by reading it back once.
-  assert.deepEqual(p.security.calls().map((args) => args[0]), ['-i', 'find-generic-password']);
+  assert.deepEqual(p.security.calls().map((args) => args[0]), ['find-generic-password', '-i', 'find-generic-password']);
+});
+
+// Seen 2026-12-23: with -T on an item that is there, macOS asks the owner for their password in a window.
+test('set on a key that is there replaces its value and does not ask for its access list to be changed', (t) => {
+  const p = place();
+  t.after(p.done);
+  assert.equal(p.keys(['set', 'login/kakao/client-secret'], { input: SECRET }).code, 0);
+  const again = p.keys(['set', 'login/kakao/client-secret'], { input: OTHER });
+  assert.equal(again.code, 0, again.text);
+  assert.deepEqual(p.security.kept()['studio-zero login/kakao/client-secret'], { value: stored(OTHER), label: 'studio-zero:login/kakao/client-secret', trusted: '/usr/bin/security', update: true });
+  const [first, second] = readFileSync(join(p.root, 'lines'), 'utf8').trim().split('\n');
+  assert.match(first, / -T \/usr\/bin\/security$/);
+  assert.doesNotMatch(second, / -T /);
+});
+
+// Seen 2026-12-23: a `security` ended while its window was open took macOS's key service down with it, and every
+// program that keeps a login there was locked out until the owner had typed their password for each one.
+test('a security that waits behind a window is never ended, and a hook does not open a second one', async (t) => {
+  const p = place();
+  t.after(() => {
+    p.security.answer();
+    p.done();
+  });
+  p.security.put('notify/ntfy/topic', stored('a-topic'));
+  const env = { ...p.env, SZ_RUN_DIR: join(p.root, 'running'), FAKE_SECURITY: 'window' };
+  const alive = (pid) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+  const read = `import(${JSON.stringify(KEYS)}).then((m) => m.readKey(process.env, 'notify/ntfy/topic', 700)).then((value) => console.log('value', value), (err) => console.log('code', err.code, err.message))`;
+  const ask = () => spawnSync(process.execPath, ['-e', read], { env, encoding: 'utf8', timeout: 20_000 });
+  const first = ask();
+  assert.equal(first.status, 0, `the reader itself ends while the window is open: ${first.signal ?? ''} ${first.stderr}`);
+  assert.match(first.stdout, /^code 3 .*창/);
+  assert.equal(p.security.waits().length, 1);
+  const pid = Number(p.security.waits()[0]);
+  assert.equal(alive(pid), true, 'it is still waiting for the owner');
+  const second = ask();
+  assert.match(second.stdout, /^code 3 .*창/);
+  assert.equal(p.security.waits().length, 1, 'one window at a time');
+  p.security.answer();
+  for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual(p.security.waits(), [String(pid), `${pid} answered`], 'it ended by itself, after the answer');
+  assert.equal(spawnSync(process.execPath, ['-e', read], { env: { ...env, FAKE_SECURITY: 'ok' }, encoding: 'utf8' }).stdout, 'value a-topic\n', 'and the next read is a read again');
 });
 
 test('set refuses the storing line itself, nothing on stdin and a name that is not a key name, and stores nothing', (t) => {

@@ -15,10 +15,10 @@
 // Exit 0 done · 1 refused, missing or failed (the message says which) · 3 the Keychain could not be reached (in a
 // session's command sandbox: run it outside) · 2 a fault of this tool itself.
 
-import { spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { constants } from 'node:os';
-import { resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { constants, homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export class KeysError extends Error {
@@ -95,12 +95,45 @@ function checkId(id) {
   if (!ID.test(id ?? '')) throw new KeysError(`"${id ?? ''}" 은(는) 키 이름이 아닙니다. 키 이름은 소문자 단어를 / 로 이은 것입니다(예: login/kakao/client-secret).`);
 }
 
-/** One call to `security`. Never throws: a failure to start comes back as `failed`. */
+/** The `security` that was last left waiting behind a window, by its process id. */
+const waitingFile = (env) => join(env.SZ_RUN_DIR ? resolve(env.SZ_RUN_DIR) : join(homedir(), '.studio-zero', 'running'), 'keychain-window');
+function noteWaiting(env, pid) {
+  try {
+    mkdirSync(dirname(waitingFile(env)), { recursive: true });
+    writeFileSync(waitingFile(env), String(pid));
+  } catch {
+    // Without the note the next call may open a second window.
+  }
+}
+function stillWaiting(env) {
+  let pid;
+  try {
+    pid = Number(readFileSync(waitingFile(env), 'utf8'));
+    if (!Number.isInteger(pid) || pid < 2) return null;
+    process.kill(pid, 0);
+  } catch (err) {
+    if (err.code !== 'EPERM') return null;
+  }
+  // The number may have gone to another program since. Where `ps` may not be asked, the number alone decides.
+  const seen = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+  return seen.status === 0 && !seen.stdout.includes('security') ? null : pid;
+}
+
+/**
+ * One call to `security`. Never throws: a failure to start comes back as `failed`.
+ *
+ * One that gives no answer in time is left to itself, never ended: it waits behind a window of macOS, and ending it
+ * there takes the system's key service down. The login keychain comes back locked, and every program that keeps a
+ * login in it asks the owner for their password (seen 2026-12-23). It has a process group of its own, so that what
+ * ends this process does not end it either. While one waits, no other is started: the owner sees one window.
+ */
 function security(env, args, input = '', timeoutMs = TIMEOUT_MS) {
+  const waiting = stillWaiting(env);
+  if (waiting) return Promise.resolve({ code: null, stdout: '', stderr: '', waiting });
   return new Promise((done) => {
     let child;
     try {
-      child = spawn(securityBin(env), args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn(securityBin(env), args, { env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     } catch (err) {
       done({ code: null, stdout: '', stderr: '', failed: err });
       return;
@@ -108,8 +141,10 @@ function security(env, args, input = '', timeoutMs = TIMEOUT_MS) {
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      done({ code: null, stdout: '', stderr, timedOut: true });
+      noteWaiting(env, child.pid);
+      for (const pipe of child.stdio) pipe.destroy();
+      child.unref();
+      done({ code: null, stdout: '', stderr, waiting: child.pid });
     }, timeoutMs);
     child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
@@ -127,8 +162,8 @@ function security(env, args, input = '', timeoutMs = TIMEOUT_MS) {
 }
 
 /** Why the Keychain could not be reached. Only what `security` said on stderr is quoted, never its stdout. */
-function unreachable(res, what, timeoutMs = TIMEOUT_MS) {
-  if (res.timedOut) return new KeysError(`${what}: 키체인이 ${timeoutMs / 1000}초 안에 답하지 않았습니다. 키체인 접근을 묻는 창이 떠 있으면 허용을 누르고 다시 실행하세요.`, 3);
+function unreachable(res, what) {
+  if (res.waiting) return new KeysError(`${what}: 키체인이 답하지 않았습니다. 접근을 묻는 창이 떠 있으면 그 창에 답한 뒤 다시 실행하세요. 기다리는 security 프로세스(${res.waiting})는 끝내지 마세요: 창이 떠 있는 동안 끝내면 로그인 키체인이 잠깁니다.`, 3);
   const said = res.failed ? `${securityBin(process.env)} 를 실행하지 못함: ${res.failed.code ?? res.failed.message}` : `security 종료 코드 ${res.code}: ${firstLine(res.stderr) || '설명 없음'}`;
   const refused = (res.failed && ['EPERM', 'EACCES'].includes(res.failed.code)) || REFUSED.test(res.stderr);
   return new KeysError(
@@ -149,7 +184,7 @@ async function has(env, id) {
 async function read(env, id, timeoutMs = TIMEOUT_MS) {
   const res = await security(env, ['find-generic-password', '-s', SERVICE, '-a', id, '-w'], '', timeoutMs);
   if (res.code === NOT_FOUND) return null;
-  if (res.code !== 0) throw unreachable(res, `${id} 를 읽지 못했습니다`, timeoutMs);
+  if (res.code !== 0) throw unreachable(res, `${id} 를 읽지 못했습니다`);
   const line = res.stdout.trimEnd();
   if (!line.startsWith(ENVELOPE)) throw new KeysError(`실패: 키체인의 ${id} 항목은 sz 가 넣은 형식(${ENVELOPE})이 아닙니다. 주인이 ${storeLine(id)} 로 다시 넣어야 합니다.`);
   return Buffer.from(line.slice(ENVELOPE.length), 'base64').toString('utf8');
@@ -168,8 +203,11 @@ export async function readKey(env, id, timeoutMs = TIMEOUT_MS) {
 async function store(env, id, value) {
   const kept = ENVELOPE + Buffer.from(value, 'utf8').toString('base64');
   const hex = Buffer.from(kept, 'ascii').toString('hex');
+  // A new item trusts /usr/bin/security, so that reading it opens no window. One that is there keeps the list it has:
+  // to change that list, macOS asks the owner for their password.
+  const trust = (await has(env, id)) ? [] : ['-T', '/usr/bin/security'];
   // Every word is [A-Za-z0-9._/:-] by construction, so the line parser of `security -i` sees plain words.
-  const command = ['add-generic-password', '-U', '-s', SERVICE, '-a', id, '-l', `studio-zero:${id}`, '-T', '/usr/bin/security', '-X', hex].join(' ');
+  const command = ['add-generic-password', '-U', '-s', SERVICE, '-a', id, '-l', `studio-zero:${id}`, ...trust, '-X', hex].join(' ');
   const ran = await security(env, ['-i'], `${command}\n`);
   // Should `security -i` ever echo its input on an error, what is quoted from it carries no form of the value.
   const res = { ...ran, stderr: [hex, kept, value].reduce((text, form) => (form.length >= 4 ? text.split(form).join('[값 가림]') : text), ran.stderr) };

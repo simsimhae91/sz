@@ -100,20 +100,21 @@ async function loadSendConfig(env = process.env, { deadlineMs = null, signal = n
     }
     return { config: null, reason: 'no-topic', detail: null };
   }
-  const budget2 = remainingBudget(deadlineMs, KEY_TIMEOUT_MS);
-  if (signal?.aborted || budget2 <= 0) {
-    return { config: null, reason: 'send-failed', detail: '알림 제한 시간 안에 설정을 읽지 못했다.' };
-  }
-  const [serverRes, replyRes, tokenRes] = await Promise.all([
-    readKeyStatus(env, 'notify/ntfy/server', budget2),
-    readKeyStatus(env, 'notify/ntfy/reply-topic', budget2),
-    readKeyStatus(env, 'notify/ntfy/token', budget2),
-  ]);
-  if (!serverRes.ok || !tokenRes.ok || !replyRes.ok) {
-    return { config: null, reason: 'keychain-unreachable', detail: '키체인에 접근할 수 없어 ntfy 알림을 보내지 못했다(명령 샌드박스 밖에서 실행 필요).' };
+  // One after another: each of these can open a window, and the owner is to see one at most.
+  const kept = {};
+  for (const name of ['server', 'reply-topic', 'token']) {
+    const budget = remainingBudget(deadlineMs, KEY_TIMEOUT_MS);
+    if (signal?.aborted || budget <= 0) {
+      return { config: null, reason: 'send-failed', detail: '알림 제한 시간 안에 설정을 읽지 못했다.' };
+    }
+    const res = await readKeyStatus(env, `notify/ntfy/${name}`, budget);
+    if (!res.ok) {
+      return { config: null, reason: 'keychain-unreachable', detail: '키체인에 접근할 수 없어 ntfy 알림을 보내지 못했다(명령 샌드박스 밖에서 실행 필요).' };
+    }
+    kept[name] = res.value;
   }
   return {
-    config: { server: normalizeServer(serverRes.value), topic, replyTopic: replyRes.value, token: tokenRes.value },
+    config: { server: normalizeServer(kept.server), topic, replyTopic: kept['reply-topic'], token: kept.token },
     reason: null,
     detail: null,
   };
@@ -561,13 +562,11 @@ export async function wait(argv, { env = process.env, closeIfDone = null } = {})
   }
 
   const envTopic = typeof env.SZ_NTFY_TOPIC === 'string' ? env.SZ_NTFY_TOPIC.trim() : '';
-  const [serverRes, topicRes, tokenRes] = await Promise.all([
-    readKeyStatus(env, 'notify/ntfy/server', KEY_TIMEOUT_MS),
-    envTopic ? Promise.resolve({ ok: true, value: envTopic, err: null }) : readKeyStatus(env, 'notify/ntfy/topic', KEY_TIMEOUT_MS),
-    readKeyStatus(env, 'notify/ntfy/token', KEY_TIMEOUT_MS),
-  ]);
+  const serverRes = await readKeyStatus(env, 'notify/ntfy/server', KEY_TIMEOUT_MS);
   if (!serverRes.ok) return keyErrorExit(serverRes);
+  const tokenRes = await readKeyStatus(env, 'notify/ntfy/token', KEY_TIMEOUT_MS);
   if (!tokenRes.ok) return keyErrorExit(tokenRes);
+  const topicRes = envTopic ? { ok: true, value: envTopic, err: null } : await readKeyStatus(env, 'notify/ntfy/topic', KEY_TIMEOUT_MS);
   if (!topicRes.ok) return keyErrorExit(topicRes);
 
   const config = {
