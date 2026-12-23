@@ -5,8 +5,8 @@
 // of the session.
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ASKED, LATER, LOOKS, MUSTS, append, baselineOf, filesOfLine, findRoot, forget, heardIn, look, newestChange, parse, renderDone, renderLeft, renderStatus, typedIn, validContext, versionOf } from './core.mjs';
@@ -60,13 +60,24 @@ function start(name) {
   const mine = join(root, '.sz', 'lifecycle.md');
   let source = null;
   if (name) {
-    source = existsSync(name) && name.endsWith('.md') ? resolve(name) : join(SHELF, `${name}.md`);
+    const given = existsSync(name) && name.endsWith('.md');
+    source = given ? resolve(name) : join(SHELF, `${name}.md`);
     if (!existsSync(source)) refuse(`그런 절차가 없다: ${name}\n\`sz list\` 가 고를 수 있는 것을 보여 준다.`);
     const life = parse(readFileSync(source, 'utf8'));
     if (life.errors.length > 0) refuse(formatErrors(source, life));
-    const current = existsSync(mine) ? parse(readFileSync(mine, 'utf8')) : null;
-    if (!current || current.name !== life.name) {
+    const had = existsSync(mine) ? readFileSync(mine, 'utf8') : null;
+    const other = had === null || parse(had).name !== life.name;
+    // A shelf name keeps the project's own copy. A path names a file of the owner's: what it says now is what they mean.
+    const changed = !other && given && had !== readFileSync(source, 'utf8');
+    if (changed && look(root).open) say(`진행 중인 일의 절차(.sz/lifecycle.md)가 ${name} 과 다르다. 진행 중인 것을 그대로 두었다.`);
+    else if (other || changed) {
       mkdirSync(dirname(mine), { recursive: true });
+      if (had !== null) {
+        // The project may have changed its copy: it is set aside, never written over.
+        const aside = join(dirname(mine), `lifecycle.${new Date().toISOString().replace(/[-:.]/g, '')}.md`);
+        renameSync(mine, aside);
+        say(`이 프로젝트가 쓰던 절차를 옮겨 두었다: ${relative(root, aside)}`);
+      }
       copyFileSync(source, mine);
     }
   } else if (!existsSync(mine)) refuse('이 폴더에는 시작한 절차가 없다. `sz start <이름>` 으로 시작한다 (`sz list`).');

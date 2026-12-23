@@ -2620,3 +2620,41 @@ test("another session's message is not the owner's word, whichever wrapper it co
   assert.equal(p.view().words.length, 1);
   p.done();
 });
+
+test("starting another lifecycle never destroys the project's own copy", () => {
+  for (const closed of [false, true]) {
+    const p = project(THING);
+    p.write('shelf/other.md', THING.replace('# thing', '# other'));
+    p.owner('만들어 줘');
+    p.sz('start', 'shelf/thing.md');
+    const mine = THING.replace('test -f out/a.txt', 'test -s out/a.txt');
+    writeFileSync(join(p.root, '.sz/lifecycle.md'), mine);
+    p.owner('빈 파일이면 안 돼. 그 줄로 바꿔');
+    assert.equal(p.sz('answer', 'yes', 'musts').code, 0);
+    if (closed) {
+      p.write('out/a.txt', 'v1');
+      p.judge({ ...present(p.view()), lines: [{ id: 'make.m1', at: p.line('make.m1').hash, result: 'pass', why: '봤다' }] });
+      p.sz('gate');
+      assert.equal(p.view().status, 'closed');
+    }
+    p.sz('start', 'shelf/other.md');
+    const kept = readdirSync(join(p.root, '.sz')).filter((name) => readFileSync(join(p.root, '.sz', name), 'utf8') === mine);
+    assert.equal(kept.length, 1, `what the owner had changed is still in .sz (${closed ? 'after a closed work' : 'while the work is open'})`);
+    p.done();
+  }
+});
+
+test('a lifecycle given by its path is not passed over for an older copy of the same name', () => {
+  const p = project(THING);
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('out/a.txt', 'v1');
+  p.judge({ ...present(p.view()), lines: [{ id: 'make.m1', at: p.line('make.m1').hash, result: 'pass', why: '봤다' }] });
+  p.sz('gate');
+  assert.equal(p.view().status, 'closed');
+  p.write('shelf/thing.md', THING.replace('## draft', '- check: test -f out/LICENSE\n  on: out/**\n\n## draft'));
+  p.owner('shelf/thing.md 에 줄을 하나 더했다. 그걸로 다음 일을 해 줘');
+  const started = p.sz('start', 'shelf/thing.md');
+  assert.ok(started.code !== 0 || p.view().lines.some((line) => line.text === 'test -f out/LICENSE'), `the line the owner added is in the work, or start says why not:\n${started.out}`);
+  p.done();
+});
