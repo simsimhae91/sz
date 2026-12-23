@@ -224,12 +224,20 @@ function named(root, pattern, memo, kept) {
   const inside = pattern.startsWith('.sz');
   const at = (entry) => relative(root, join(entry.parentPath, entry.name));
   const skip = (entry) => NEVER.has(entry.name) || (!inside && (entry.name === '.sz' || (out !== null && out.has(at(entry).split(sep).join('/')))));
-  for (const entry of globSync(pattern, { cwd: root, withFileTypes: true, exclude: skip })) {
+  // As far as folders are there under exactly the names the pattern gives, it means those, whatever a glob would read
+  // in their letters ([id], or a dot for the folder itself). Only what is left is a pattern.
+  let from = root;
+  const left = pattern.split('/').filter((part) => part !== '.' && part !== '');
+  while (left.length > 0 && left[0] !== '..' && existsSync(join(from, left[0])) && statSync(join(from, left[0])).isDirectory()) from = join(from, left.shift());
+  if (pattern !== '' && left.length === 0) left.push('**');
+  if (left.length === 1 && existsSync(join(from, left[0]))) left[0] = left[0].replace(/[[\]{}*?!]/g, '[$&]');
+  const rest = left.join('/');
+  for (const entry of globSync(rest, { cwd: from, withFileTypes: true, exclude: skip })) {
     const rel = at(entry);
     if (rel === '' || rel === LEDGER || rel.split(sep).some((part) => NEVER.has(part))) continue;
     if (!inside && out !== null && isUnder(out, rel)) continue;
     if (entry.isFile()) files.push(rel);
-    else if (entry.isDirectory() && !pattern.endsWith('**')) for (const file of named(root, `${rel}/**`, memo, kept)) files.push(file);
+    else if (entry.isDirectory() && !rest.endsWith('**')) for (const file of named(root, `${rel}/**`, memo, kept)) files.push(file);
   }
   memo?.walks.set(id, files);
   return files;
@@ -242,7 +250,7 @@ export const filesOnDisk = (root, globs, memo) => walk(root, globs, memo, false)
 export function isCatchAllGlob(glob) {
   let pattern = String(glob ?? '').trim().replace(/^(?:\.\/)+/, '');
   if (pattern.endsWith('/')) pattern = `${pattern.replace(/\/+$/, '')}/**`;
-  if (pattern === '' || pattern === '*' || pattern === '**' || pattern === '**/*') return true;
+  if (pattern === '' || pattern === '.' || pattern === '*' || pattern === '**' || pattern === '**/*') return true;
   const slash = pattern.indexOf('/');
   if (slash === -1) return /[*?]/.test(pattern);
   const first = pattern.slice(0, slash);

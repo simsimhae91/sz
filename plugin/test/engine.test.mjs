@@ -2658,3 +2658,30 @@ test('a lifecycle given by its path is not passed over for an older copy of the 
   assert.ok(started.code !== 0 || p.view().lines.some((line) => line.text === 'test -f out/LICENSE'), `the line the owner added is in the work, or start says why not:\n${started.out}`);
   p.done();
 });
+
+test('a path names what is there under that name, whatever a glob would read in its letters', () => {
+  const p = project(THING.replace('- check: test -f out/a.txt\n  on: out/**', "- check: ! grep -q BROKEN 'app/[id]/page.tsx'\n  on: app/[id]/page.tsx"));
+  p.owner('만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  p.write('app/[id]/page.tsx', 'fine');
+  p.write('app/plain/page.tsx', 'fine');
+  assert.deepEqual(filesOf(p.root, ['app/[id]/page.tsx']), ['app/[id]/page.tsx']);
+  assert.deepEqual(filesOf(p.root, ['app/[id]/**']), ['app/[id]/page.tsx']);
+  assert.deepEqual(filesOf(p.root, ['app/*']), ['app/[id]/page.tsx', 'app/plain/page.tsx']);
+  p.sz('gate');
+  assert.equal(p.line('must.1').state, 'pass');
+  p.write('app/[id]/page.tsx', 'BROKEN');
+  assert.equal(p.line('must.1').state, 'stale', 'the file the line names has changed');
+  p.done();
+});
+
+test('a stage that names the whole folder as . blocks as one that names it as **', () => {
+  for (const artifact of ['.', './', '**']) {
+    const p = project(`# t\n## make\ngoal: 있다\nartifact: ${artifact}\nmust:\n- check: false\n`);
+    p.owner('만들어 줘');
+    p.sz('start', 'shelf/thing.md');
+    p.write('src/pay.js', 'v1');
+    assert.equal(p.line('make.m1').blocks, true, `artifact: ${artifact}`);
+    p.done();
+  }
+});
