@@ -25,7 +25,7 @@ export const DEFAULT_EFFORT = 'medium';
 export const HIGH_EFFORT = 'high';
 const RUNNERS = ['codex'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
-const TIMEOUT_MS = 900_000;
+const TIMEOUT_MS = 1_800_000;
 const OUTPUT_LIMIT = 2_000_000;
 // Warn (non-blocking) if any watched file was modified within 5s before snapshotting: longer than APFS clone time,
 // shorter than typical intervals after editing workers stop.
@@ -261,7 +261,7 @@ const SANDBOX = [
   "What it does not open: the internet, an app's own window, and anything that needs permission to leave the sandbox. A line that can only be looked at through one of these is `cannot`, saying which.",
 ].join(' ');
 
-export function promptFor(ids, view, held = [], ports = false) {
+export function promptFor(ids, view, { emptied = [], ports = false } = {}) {
   const body = readFileSync(JUDGE_MD_PATH, 'utf8').replace(/^---[\s\S]*?---\r?\n/, '').trim();
   const label = ids.length === 1 ? 'this line id' : 'these line ids';
   const focus = priorFailSection(ids, view);
@@ -272,7 +272,7 @@ export function promptFor(ids, view, held = [], ports = false) {
     ...(focus ? [focus] : []),
     'You are already running inside an isolated disposable copy of the project; nothing you write here changes the real project, so do not copy the whole project again. Put any extra scratch files, screenshots, or notes under `$TMPDIR` (never hardcoded `/tmp` or `/private/tmp`); everything under this run directory is removed automatically when you finish.',
     ...(ports ? [SANDBOX] : []),
-    ...(held.length > 0 ? [`These env files were emptied on purpose in this copy, because they may hold secrets: ${held.join(', ')}. Their being empty is not a finding, and you do not look for their contents elsewhere. If a line cannot be looked at without them, its result is \`cannot\`, saying so.`] : []),
+    ...(emptied.length > 0 ? [`These env files were emptied on purpose in this copy, because they may hold secrets: ${emptied.join(', ')}. Their being empty is not a finding, and you do not look for their contents elsewhere. If a line cannot be looked at without them, its result is \`cannot\`, saying so.`] : []),
   ].join('\n\n') + '\n';
 }
 
@@ -389,7 +389,7 @@ export async function judge(argv, env = process.env) {
     };
     const targetIds = targets.map((line) => line.id);
     if (staged.emptied.length > 0) warn(`판정자의 사본에서 비운 파일: ${staged.emptied.join(', ')} (원본은 그대로다)`);
-    const prompt = promptFor(targetIds, view, staged.emptied, ports);
+    const prompt = promptFor(targetIds, view, { emptied: staged.emptied, ports });
     const began = new Date().toISOString();
     const started = Date.now();
     let ran;
@@ -438,7 +438,8 @@ export async function judge(argv, env = process.env) {
     const loginHint = CODEX_LOGIN_RE.test(ran.out) ? '\nChatGPT 로그인에서만 실행합니다. `codex login`을 실행해 ChatGPT로 로그인하세요.' : '';
 
     if (ran.timedOut) {
-      warn(`sz judge: codex가 ${Math.round(limit / 1000)}초 안에 끝나지 않아 중단했습니다. 장부에 아무것도 적지 않았습니다.${said}`);
+      const sofar = events.told.length > 0 ? `\n판정자가 그때까지 한 말(판정이 아니다):\n${events.told.join('\n')}` : said;
+      warn(`sz judge: codex가 ${Math.round(limit / 1000)}초 안에 끝나지 않아 중단했습니다. 장부에 아무것도 적지 않았습니다.${sofar}`);
       return 1;
     }
     if (!verdict) {

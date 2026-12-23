@@ -57,6 +57,7 @@ if (args[0] === 'login') {
 }
 const say = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
 say({ type: 'thread.started', thread_id: 'thread-1' });
+for (const text of OPTS.says ?? []) say({ type: 'item.completed', item: { id: 's', type: 'agent_message', text } });
 if (MODE === 'hang') { writeFileSync(${JSON.stringify(pid)}, String(process.pid)); setInterval(() => {}, 1000); await new Promise(() => {}); }
 if (OPTS.build) writeFileSync(join(copyDir, OPTS.build), 'built by the judge');
 if (OPTS.probe) {
@@ -349,6 +350,26 @@ test('a verdict is of what the copy held, whatever the judge writes as its versi
 });
 
 const TWO_LINES = LIFE.replace('- judge: 결과물을 처음 보는 사람이 쓸 수 있다', '- judge: 결과물을 처음 보는 사람이 쓸 수 있다\n- judge: 결과물의 부분들이 서로 어긋나지 않는다');
+
+test('a look has thirty minutes, and one that is cut off leaves all that was said along the way', async () => {
+  const p = setup();
+  try {
+    const says = ['합계가 흰 바탕에 흰 글씨다.', '좁은 화면에서 안내가 단추를 덮는다.', '이제 결제 화면을 본다.'];
+    const codex = fakeCodex(p.root, 'hang', { says });
+    const child = p.spawnJudge(codex.bin, ['make.m2']);
+    while (!existsSync(codex.pid)) await new Promise((next) => setTimeout(next, 50));
+    assert.equal(JSON.parse(readFileSync(p.markers()[0], 'utf8')).timeoutMs, 1_800_000);
+    child.kill('SIGTERM');
+    await new Promise((ended) => child.once('close', ended));
+
+    const cut = await p.szJudge(codex.bin, ['make.m2'], { SZ_JUDGE_TIMEOUT_MS: '3000' });
+    assert.equal(cut.code, 1, cut.text);
+    for (const one of says) assert.ok(cut.err.includes(one), one);
+    assert.equal(p.ledger().some((row) => row.type === 'result'), false, 'words are not a verdict');
+  } finally {
+    p.done();
+  }
+});
 
 test('a line that was asked about and not answered is named, and is not a pass', async () => {
   const p = setup(TWO_LINES);

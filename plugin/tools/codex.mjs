@@ -114,6 +114,7 @@ export function parseCodexEvents(out) {
   let completed = false;
   let commands = 0;
   let usage = null;
+  const told = []; // every message the model wrote, the last one included
   const loose = [];
   for (const line of String(out ?? '').split('\n')) {
     if (line.trim() === '') continue;
@@ -133,11 +134,13 @@ export function parseCodexEvents(out) {
       completed = true;
       usage = addUsage(usage, event.usage);
     } else if (event.type === 'item.completed') {
-      if (event.item?.type === 'agent_message' && String(event.item.text ?? '').trim() !== '') said = String(event.item.text);
-      else if (event.item?.type === 'command_execution') commands += 1;
+      if (event.item?.type === 'agent_message' && String(event.item.text ?? '').trim() !== '') {
+        said = String(event.item.text);
+        told.push(said);
+      } else if (event.item?.type === 'command_execution') commands += 1;
     }
   }
-  return { failed, error, said, completed, commands, usage, loose };
+  return { failed, error, said, told, completed, commands, usage, loose };
 }
 
 /**
