@@ -24,7 +24,7 @@ const DESTROYS = /\b(drop\s+(table|database|schema|index|view|type|function|poli
 const TOOLS = {
   psql: { host: ['-h', '--host'], name: ['-d', '--dbname'], other: ['-c', '--command', '-f', '--file', '-U', '--username', '-p', '--port', '-v', '--set', '--variable', '-o', '--output', '-L', '--log-file', '-P', '--pset', '-F', '--field-separator', '-R', '--record-separator', '-T', '--table-attr'], first: true },
   pg_restore: { host: ['-h', '--host'], name: ['-d', '--dbname'], other: ['-U', '--username', '-p', '--port', '-f', '--file', '-F', '--format', '-n', '--schema', '-t', '--table', '-j', '--jobs', '-L', '--use-list', '-I', '--index', '-P', '--function', '-T', '--trigger', '-S', '--superuser', '--role'] },
-  dropdb: { host: ['-h', '--host'], name: [], other: ['-U', '--username', '-p', '--port', '--maintenance-db'] },
+  dropdb: { host: ['-h', '--host'], name: ['--maintenance-db'], other: ['-U', '--username', '-p', '--port'] },
   mysql: { host: ['-h', '--host'], name: [], other: ['-u', '--user', '-P', '--port', '-e', '--execute', '-D', '--database', '-S', '--socket'] },
   mongosh: { host: ['--host'], name: [], other: ['-u', '--username', '-p', '--password', '--port', '--eval', '-f', '--file', '--authenticationDatabase'], first: true },
   'redis-cli': { host: ['-h'], name: ['-u', '--uri'], other: ['-p', '-a', '--user', '--pass', '-n'] },

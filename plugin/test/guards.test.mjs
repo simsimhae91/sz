@@ -232,9 +232,16 @@ test('every moment the plugin works at runs its hook', () => {
 });
 
 test('guard-live refuses what deletes an app, a project or a database at the other places that host them', () => {
-  for (const command of ['gcloud projects delete my-app', 'firebase projects:delete my-app', 'railway down', 'netlify sites:delete', 'heroku apps:destroy my-app', 'dropdb -h db.example.com app', 'redis-cli --uri redis://u:p@r.example.com flushall']) assert.equal(guard('guard-live', bash(command)).code, 2, command);
+  for (const command of ['gcloud projects delete my-app', 'firebase projects:delete my-app', 'railway down', 'netlify sites:delete', 'heroku apps:destroy my-app', 'dropdb -h db.example.com app', 'redis-cli --uri redis://u:p@r.example.com flushall', 'dropdb --maintenance-db=postgres://u:p@db.example.com/app app']) assert.equal(guard('guard-live', bash(command)).code, 2, command);
 });
 
 test('guard-others refuses a process picked by its port with fuser or a kept lsof', () => {
   for (const command of ['fuser -k 3000/tcp', 'pids=$(lsof -t -i:3000); kill $pids']) assert.equal(guard('guard-others', bash(command)).code, 2, command);
+});
+
+// Seen by a reviewer 2026-12-23: letting a session end its own children let it end everybody's, because the parent of
+// an app, and of a server whose session has ended, is process 1.
+test('guard-others lets the children of a process be ended by its id, and not those of a looked-up one', () => {
+  for (const command of ['pkill -P 1', 'pkill -P 1 -f vite', 'sudo pkill -P 1', 'pkill -P 0', 'pkill -TERM -P 1', 'pkill -P $PPID', 'pkill -P ${PPID}', 'pkill -P $(pgrep -f vite)', 'pkill -P 1,4242', 'pid=$(pgrep -f vite); pkill -P $pid', 'pid=$(lsof -ti :3000); pkill -P $pid']) assert.equal(guard('guard-others', bash(command)).code, 2, command);
+  for (const command of ['pkill -P 4242', 'pkill -P $$', 'pkill -TERM -P $pid', 'pkill -P ${pid}; kill $pid', 'pkill -P 12 -f vite']) assert.equal(guard('guard-others', bash(command)).code, 0, command);
 });

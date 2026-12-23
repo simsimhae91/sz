@@ -26,7 +26,7 @@ if (standalone && (/[;|&<>`\r\n]/.test(command) || /\$\(/.test(command))) {
 
 const text = runs(command);
 // What a kill can be fed: everything up to the last one. What comes after it only looks.
-const fed = /^[\s\S]*\bkill\b(?:[^;&|\n]|\|(?!\|))*/.exec(text)?.[0] ?? '';
+const fed = /^[\s\S]*\bp?kill\b(?:[^;&|\n]|\|(?!\|))*/.exec(text)?.[0] ?? '';
 
 // Where a command word stands: the start of the line or of a command after a separator, a substitution, or a loop's body.
 const AT = '(^|[;&|(`\\n]|\\$\\(|\\b(do|then|else|eval)\\s|\\s-\\w*c\\s)\\s*(sudo\\s+)?';
@@ -36,7 +36,7 @@ const AT = '(^|[;&|(`\\n]|\\$\\(|\\b(do|then|else|eval)\\s|\\s-\\w*c\\s)\\s*(sud
  * way. A pgrep of this shell's own children (`-P`) and a ps of one process id pick nothing by name.
  */
 function byName(line) {
-  if (!new RegExp(`${AT}kill\\b|\\bxargs\\b[^;&|\\n]*\\bkill\\b`).test(line)) return false;
+  if (!new RegExp(`${AT}p?kill\\b|\\bxargs\\b[^;&|\\n]*\\bkill\\b`).test(line)) return false;
   for (const [, , , , tool, args] of line.matchAll(new RegExp(`${AT}(pgrep|pidof|ps|jps)\\b([^;&|\\n)\`]*)`, 'g'))) {
     if (tool === 'pidof') return true;
     if (tool === 'pgrep' && !/(^|\s)-P\s/.test(args)) return true;
@@ -50,8 +50,11 @@ function byName(line) {
  */
 const PARENT = new RegExp(`${AT}kill\\b[^;&|\\n]*\\$\\{?PPID\\b`);
 const parentOf = (line) => PARENT.test(line) || (/\bkill\b/.test(line) && new RegExp(`${AT}ps\\b[^;&|\\n)\`]*\\s-o\\s*ppid=?(?![\\w,])`).test(line));
+// `pkill -P <id>`: the children of one process, which are what it started. Of process 1 they are every app, and every
+// server whose session has ended.
+const CHILDREN = '[^;&|\\n]*\\s-P\\s+([2-9]|[1-9]\\d+|\\$\\$|\\$(?!\\{?PPID\\b)(\\w+|\\{\\w+\\}))(\\s|[;&|]|$)';
 const which = [
-  [new RegExp(`${START}(sudo\\s+)?(pkill(?![^;&|\\n]*\\s-P\\s)|killall)\\b`), 'every process a name or a pattern fits'],
+  [new RegExp(`${START}(sudo\\s+)?(pkill(?!${CHILDREN})|killall)\\b`), 'every process a name or a pattern fits'],
   [/\bkill\b[^;&\n]*(\$\(|`)\s*(sudo\s+)?fuser\b/, 'whatever is listening on a port'],
   [/\blsof\b[^;\n]*\|[^;\n]*\bkill\b/, 'whatever is listening on a port'],
   [/\bkill\b[^;\n]*(\$\(|`)\s*lsof\b/, 'whatever is listening on a port'],
