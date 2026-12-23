@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { ASKED, CANNOT, WITHHELD_ENV, shaOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from './notify.mjs';
 import { readVerdict, recordVerdict } from './verdict.mjs';
-import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
+import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexKnows, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_BIN = join(HERE, '..', 'bin');
@@ -37,6 +37,15 @@ const REJUDGE_WHAT_MAX = 600;
 const REJUDGE_WHY_MAX = 160;
 const REJUDGE_LINE_BLOCKS_MAX = 10;
 const REJUDGE_TOTAL_BLOCKS_MAX = 20;
+
+// A judge that cannot run the work cannot judge it: a server it starts in its copy has to answer it. Codex has one
+// switch for the network, and what keeps that switch to this machine's own ports is the proxy beside it. A codex
+// without the proxy would open the internet as well, so there the switch stays off.
+const PROXY = 'network_proxy';
+const OWN_PORTS = [
+  '-c', 'sandbox_workspace_write.network_access=true',
+  '-c', `features.${PROXY}={enabled=true,allow_local_binding=true,domains={"localhost"="allow","127.0.0.1"="allow","::1"="allow"}}`,
+];
 
 const USAGE = `쓰는 법: sz judge [<id> …] [--with codex] [--model <모델>] [--effort low|medium|high|xhigh]
   기본값: --with ${DEFAULT_RUNNER} --model ${DEFAULT_MODEL} --effort ${DEFAULT_EFFORT} (done: 권장 줄은 자동 ${LOW_EFFORT}, asked 와 주인이 다시 보라고 한 capped 줄은 자동 ${HIGH_EFFORT})
@@ -238,7 +247,15 @@ function priorFailSection(ids, view) {
   return lines.join('\n');
 }
 
-export function promptFor(ids, view, held = []) {
+/** What this sandbox opens and what it does not: a judge cannot know it, and finds out at the cost of the look. */
+const SANDBOX = [
+  "What this sandbox opens: this machine's own ports. Start the work's own server from this copy and open it on localhost, on a port nothing answers on yet; what already answers on this machine was not started from this copy, so it is neither what you judge nor yours to change.",
+  // Seen 2026-12-23 on macOS: Chromium's other processes cannot register with the system here, and WebKit does not start.
+  ...(process.platform === 'darwin' ? ['A Chromium browser starts here only headless and in one process: `--single-process --no-zygote --no-sandbox`.'] : []),
+  "What it does not open: the internet, an app's own window, and anything that needs permission to leave the sandbox. A line that can only be looked at through one of these is `cannot`, saying which.",
+].join(' ');
+
+export function promptFor(ids, view, held = [], ports = false) {
   const body = readFileSync(JUDGE_MD_PATH, 'utf8').replace(/^---[\s\S]*?---\r?\n/, '').trim();
   const label = ids.length === 1 ? 'this line id' : 'these line ids';
   const focus = priorFailSection(ids, view);
@@ -248,6 +265,7 @@ export function promptFor(ids, view, held = []) {
     `Look at ${label} only: ${ids.join(', ')}`,
     ...(focus ? [focus] : []),
     'You are already running inside an isolated disposable copy of the project; nothing you write here changes the real project, so do not copy the whole project again. Put any extra scratch files, screenshots, or notes under `$TMPDIR` (never hardcoded `/tmp` or `/private/tmp`); everything under this run directory is removed automatically when you finish.',
+    ...(ports ? [SANDBOX] : []),
     ...(held.length > 0 ? [`These env files were emptied on purpose in this copy, because they may hold secrets: ${held.join(', ')}. Their being empty is not a finding, and you do not look for their contents elsewhere. If a line cannot be looked at without them, its result is \`cannot\`, saying so.`] : []),
   ].join('\n\n') + '\n';
 }
@@ -342,6 +360,9 @@ export async function judge(argv, env = process.env) {
       return homeCheck.sandboxed ? 3 : 1;
     }
 
+    const ports = codexKnows(bin, runEnv, PROXY);
+    if (!ports) warn(`주의: 이 codex 에는 ${PROXY} 가 없어 판정자의 샌드박스가 로컬 포트를 열지 못한다. 서버를 띄워야 보이는 줄은 확인 못 함이 될 수 있다. codex 를 최신으로 올리면 열린다.`);
+
     const targetFiles = [...new Set(targets.flatMap((line) => line.files ?? []))];
     const recent = newestChange(root, targetFiles);
     if (recent.file && recent.at > 0 && Date.now() - recent.at <= ACTIVE_EDIT_WINDOW_MS) {
@@ -363,7 +384,7 @@ export async function judge(argv, env = process.env) {
     const targetIds = targets.map((line) => line.id);
     const held = Object.keys(staged.held);
     if (held.length > 0) warn(`판정자의 사본에서 비운 파일: ${held.join(', ')} (원본은 그대로다)`);
-    const prompt = promptFor(targetIds, view, held);
+    const prompt = promptFor(targetIds, view, held, ports);
     const began = new Date().toISOString();
     const started = Date.now();
     let ran;
@@ -378,6 +399,9 @@ export async function judge(argv, env = process.env) {
         '--ephemeral',
         '--skip-git-repo-check',
         '-s', 'workspace-write',
+        // Nobody is there to give permission: codex refuses every request, and a judge that knows it does not ask.
+        '-c', 'approval_policy="never"',
+        ...(ports ? OWN_PORTS : []),
         '-C', staged.copyDir,
         '--add-dir', staged.scratchDir,
         '--json',

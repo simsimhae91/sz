@@ -42,6 +42,7 @@ import { join } from 'node:path';
 const MODE = ${JSON.stringify(mode)};
 const OPTS = ${JSON.stringify(opts)};
 const args = process.argv.slice(2);
+if (args[0] === 'features') { process.stdout.write('hooks  stable  true\\n' + (OPTS.oldCodex ? '' : 'network_proxy  experimental  false\\n')); process.exit(0); }
 let input = '';
 if (args.at(-1) === '-') for await (const chunk of process.stdin) input += chunk;
 const copyDir = args.includes('-C') ? args[args.indexOf('-C') + 1] : null;
@@ -241,6 +242,37 @@ test('sz judge runs codex in an isolated copy with pinned model/effort, strips k
     assert.equal(typeof row.began, 'string');
     assert.equal(row.read, undefined);
     assert.match(p.szSync('status').out, /\[codex gpt-6\.2-sol\] 직접 열어 확인했다/);
+  } finally {
+    p.done();
+  }
+});
+
+test('the judge can run a server of its own and the internet stays closed; a codex that cannot keep it closed opens nothing', async () => {
+  const p = setup();
+  try {
+    const verdict = { sz: 'verdict', lines: [{ id: 'make.m2', at: p.line('make.m2').hash, result: 'pass', why: '띄워서 눌러 봤다', findings: [] }] };
+    const network = (exec) => exec.args.filter((arg) => /network/.test(arg));
+
+    const codex = fakeCodex(p.root, 'ok', { verdict });
+    const run = await p.szJudge(codex.bin, ['make.m2']);
+    assert.equal(run.code, 0, run.text);
+    const exec = codex.calls().find((call) => call.args[0] === 'exec');
+    const [open, proxy] = network(exec);
+    assert.equal(open, 'sandbox_workspace_write.network_access=true');
+    assert.match(proxy, /^features\.network_proxy=\{enabled=true,allow_local_binding=true,domains=\{(.+)\}\}$/);
+    const allowed = [...proxy.matchAll(/"([^"]+)"="allow"/g)].map((found) => found[1]);
+    assert.deepEqual(allowed.sort(), ['127.0.0.1', '::1', 'localhost'], 'only this machine');
+    assert.equal(exec.args[exec.args.indexOf('-s') + 1], 'workspace-write');
+    assert.match(exec.input, /open it on localhost/);
+
+    const old = fakeCodex(p.root, 'ok', { verdict, oldCodex: true });
+    p.write('out/a.txt', 'hello again');
+    verdict.lines[0].at = p.line('make.m2').hash;
+    const closed = await p.szJudge(old.bin, ['make.m2']);
+    const oldExec = old.calls().find((call) => call.args[0] === 'exec');
+    assert.deepEqual(network(oldExec), [], 'the switch is never on without the proxy that keeps it to this machine');
+    assert.doesNotMatch(oldExec.input, /open it on localhost/);
+    assert.match(closed.err, /network_proxy/);
   } finally {
     p.done();
   }

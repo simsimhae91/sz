@@ -3,7 +3,7 @@
 // strips API keys and other credentials from the environment, checks write access to `~/.codex` before spending,
 // and runs codex in its own process group so timeouts or signals leave nothing running behind.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -87,6 +87,12 @@ export function probeWrite(dir, { create, prefix = '.sz-codex-' }) {
     if (!create && err.code === 'ENOENT') return { ok: true, sandboxed: false, err: null };
     return { ok: false, sandboxed: err.code === 'EPERM', err };
   }
+}
+
+/** Whether this codex has a feature of that name, switched on or not. */
+export function codexKnows(bin, env, feature) {
+  const ran = spawnSync(bin, ['features', 'list'], { env, encoding: 'utf8', timeout: LOGIN_TIMEOUT_MS });
+  return ran.status === 0 && ran.stdout.split('\n').some((row) => row.split(/\s/)[0] === feature);
 }
 
 function addUsage(acc, raw) {
