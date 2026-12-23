@@ -18,7 +18,7 @@ const elsewhere = new RegExp(`\\b[a-z][a-z0-9+]*://[^\\s"'@/]*@(?!${HERE}[:/])[^
 // A `delete from <table>` with nothing after it (no where) empties the table. (As first written, a word boundary
 // was asked for after the closing quote or semicolon, where there is none, so such a statement inside quotes was
 // never seen.)
-const DESTROYS = /\b(drop\s+(table|database|schema|index|view|type|function|policy|trigger|extension)\b|truncate\s|delete\s+from\s+[^\s;"']+\s*(;|"|'|$)|flushall\b|flushdb\b|dropDatabase\s*\(|\.drop\s*\(\s*\)|deleteMany\s*\(\s*\{\s*\}\s*\))|--clean\b/i;
+const DESTROYS = /\b(drop\s+(table|database|schema|index|view|type|function|policy|trigger|extension)\b|truncate\s|delete\s+from\s+(only\s+)?("[^"]*"|[^\s;"'])+\s*([;,"']|$)|flushall\b|flushdb\b|dropDatabase\s*\(|\.drop\s*\(\s*\)|deleteMany\s*\(\s*\{\s*\}\s*\))|--clean\b/i;
 
 // Where each database tool is pointed: by a host, by a database named as an address, or by the environment it is
 // given. A place the command itself does not say (a variable) is not taken to be this machine. `host` options name a
@@ -30,7 +30,7 @@ const TOOLS = {
   mysql: { host: ['-h', '--host'], name: [], other: ['-u', '--user', '-P', '--port', '-e', '--execute', '-D', '--database', '-S', '--socket'] },
   mongosh: { host: ['--host'], name: [], other: ['-u', '--username', '-p', '--password', '--port', '--eval', '-f', '--file', '--authenticationDatabase'], first: true },
   'redis-cli': { host: ['-h'], name: ['-u'], other: ['-p', '-a', '--user', '--pass', '-n'] },
-  supabase: { host: [], name: ['--db-url'], other: [], away: ['--linked'] },
+  supabase: { host: [], name: ['--db-url'], other: [], away: ['--linked', '--project-ref'] },
 };
 TOOLS.mariadb = TOOLS.mysql;
 // What the environment given to the tool names: a machine, a database (which may be written as an address), or a
@@ -52,7 +52,9 @@ function commandsOf(line, depth = 0) {
   };
   for (let i = 0; i < line.length; i += 1) {
     const char = line[i];
-    if (char === '\\' && i + 1 < line.length) add(line[++i]);
+    if (char === '#' && word === null) i = line.indexOf('\n', i) === -1 ? line.length : line.indexOf('\n', i) - 1;
+    else if (char === '\\' && line[i + 1] === '\n') i += 1;
+    else if (char === '\\' && i + 1 < line.length) add(line[++i]);
     else if (char === "'") {
       const close = line.indexOf("'", i + 1);
       add(line.slice(i + 1, close === -1 ? line.length : close));
@@ -101,13 +103,15 @@ const local = ({ word, kind }) => {
 
 /** Whether any database tool in the command is pointed somewhere that is not this machine, or nobody can tell where. */
 function pointedAway(line) {
+  const exported = [];
   for (const words of commandsOf(line)) {
-    const env = [];
+    const env = [...exported];
     let at = 0;
-    for (; at < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at].text) || ['env', 'sudo'].includes(words[at].text)); at += 1) {
+    for (; at < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at].text) || ['env', 'sudo', 'export'].includes(words[at].text)); at += 1) {
       const [key, value] = words[at].text.split(/=(.*)/s);
       if (Object.hasOwn(ENV, key)) env.push({ kind: ENV[key], word: { ...words[at], text: value } });
     }
+    if (words[0]?.text === 'export') exported.push(...env.slice(exported.length));
     const start = words.findIndex((w, index) => index >= at && Object.hasOwn(TOOLS, w.text.split('/').pop()));
     if (start === -1) continue;
     const name = words[start].text.split('/').pop();
@@ -117,8 +121,8 @@ function pointedAway(line) {
     let first = tool.first;
     for (let i = start + 1; i < words.length; i += 1) {
       const w = words[i].text;
-      if (tool.away?.includes(w)) return true;
       const [option, attached] = w.startsWith('--') ? w.split(/=(.*)/s) : [w.slice(0, 2), w.length > 2 && /^-[a-zA-Z]/.test(w) ? w.slice(2) : undefined];
+      if (tool.away?.includes(option)) return true;
       const kind = tool.host.includes(option) ? 'host' : tool.name.includes(option) ? 'name' : null;
       if (kind) targets.push({ kind, word: attached !== undefined ? { ...words[i], text: attached } : words[++i] ?? { text: '' } });
       // An option's value is the next word unless it was attached, or the next word is itself an option (a password
@@ -135,8 +139,8 @@ function pointedAway(line) {
 }
 
 const which = [
-  [/\bsupabase\s+db\s+reset\b[^;\n]*(--linked|--db-url)/, 'the hosted database: every table and every row in it'],
-  [/\bsupabase\s+(projects\s+delete|branches\s+delete|functions\s+delete|storage\s+rm\b[^;\n]*--linked|backups\s+restore)\b/, 'something of a hosted Supabase project (the project, a branch, a function, stored files, or the database as it is now)'],
+  [/\bsupabase\s+db\s+reset\b[^;\n]*(--linked|--db-url|--project-ref)/, 'the hosted database: every table and every row in it'],
+  [/\bsupabase\s+(projects\s+delete|branches\s+delete|functions\s+delete|storage\s+rm\b(?![^;&|\n]*--(local|help)\b)|backups\s+restore)\b/, 'something of a hosted Supabase project (the project, a branch, a function, stored files, or the database as it is now)'],
   [/\bfly(ctl)?\s+(apps?\s+destroy|volumes?\s+(destroy|delete)|(postgres|pg|mpg)\s+[^;\n]*\b(destroy|detach)\b|ext(ensions)?\s+\S+\s+destroy|redis\s+destroy)\b/, 'an app, a volume or a database on Fly, with what is stored in it'],
   [/\bwrangler\s+(delete\b|d1\s+delete\b|d1\s+time-travel\s+restore\b|r2\s+bucket\s+delete\b|r2\s+object\s+delete\b|kv\s+(namespace|key|bulk)\s+delete\b|queues\s+delete\b|pages\s+project\s+delete\b|vectorize\s+delete\b|hyperdrive\s+delete\b)/, 'a Worker, a database, a bucket or a store on Cloudflare, or the database as it is now'],
   [/\bvercel\s+(rm|remove)\b|\bvercel\s+projects?\s+(rm|remove)\b|\bvercel\s+(domains|blob|env)\s+(rm|remove|del)\b/, 'a deployment, a project, a domain, stored files or a setting on Vercel'],
@@ -148,7 +152,7 @@ const which = [
 ].find(([pattern]) => pattern.test(text))?.[1]
   // SQL that deletes, sent to a database that is not on this machine or to one whose place a variable holds. The
   // statement is usually inside quotes, so the whole command is read for it; the tool has to be something the shell runs.
-  ?? (/\b(psql|pg_restore|dropdb|mysql|mariadb|mongosh|redis-cli|supabase\s+db\s+(execute|query))\b/.test(text) && (elsewhere.test(command) || pointedAway(command)) && (DESTROYS.test(command) || /\bdropdb\b/.test(text)) ? 'tables or rows of a database that is not on this machine, or one a variable names' : null)
+  ?? (/\b(psql|pg_restore|dropdb|mysql|mariadb|mongosh|redis-cli|supabase\s+db\s+(execute|query))\b/.test(text) && pointedAway(command) && (DESTROYS.test(command) || /\bdropdb\b/.test(text)) ? 'tables or rows of a database that is not on this machine, or one a variable names' : null)
   ?? (/\bwrangler\s+d1\s+execute\b/.test(text) && /--remote\b/.test(text) && DESTROYS.test(command) ? 'tables or rows of the hosted database' : null);
 if (!which) process.exit(0);
 

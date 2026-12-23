@@ -19,12 +19,12 @@ const shell = (tool_name, tool_input, cwd) => ({ hook_event_name: 'PreToolUse', 
 const bash = (command) => shell('Bash', { command });
 
 test("guard-others refuses what ends work this session did not start, and lets through what ends its own", () => {
-  for (const command of ["pids=$(pgrep vite); kill $pids", "pgrep vite | while read p; do kill $p; done", "pgrep -f vite > f; xargs kill < f", 'pkill -f node', 'killall Simulator', 'lsof -ti tcp:8817 | xargs kill', 'kill -9 $(lsof -t -i:3000)', 'npx kill-port 3000', 'docker stop $(docker ps -q)', 'docker system prune -f', 'xcrun simctl shutdown all', 'sh -c "pkill vite"', 'kill $(pgrep -f "next dev")', 'pgrep -f vite | xargs kill', `ps aux | grep -v grep | grep "next dev" | awk '{print $2}' | xargs kill -9`, 'kill -9 $(ps -eo pid,command | grep "[n]ext dev" | awk "{print \\$1}")', 'kill `pidof node`']) {
+  for (const command of ["pids=$(pgrep vite); kill $pids", "pgrep vite | while read p; do kill $p; done", "pgrep -f vite > f; xargs kill < f", 'pkill -f node', 'killall Simulator', 'lsof -ti tcp:8817 | xargs kill', 'kill -9 $(lsof -t -i:3000)', 'npx kill-port 3000', 'docker stop $(docker ps -q)', 'docker system prune -f', 'xcrun simctl shutdown all', 'sh -c "pkill vite"', 'kill $(pgrep -f "next dev")', 'pgrep -f vite | xargs kill', `ps aux | grep -v grep | grep "next dev" | awk '{print $2}' | xargs kill -9`, 'kill -9 $(ps -eo pid,command | grep "[n]ext dev" | awk "{print \\$1}")', 'kill `pidof node`', 'kill $PPID', 'kill -9 ${PPID}', 'kill $(ps -o ppid= -p 1234)', "sub=$(ps -o ppid= -p $leaf | tr -d ' '); kill $sub", 'ps -p $pid -o ppid= | xargs kill']) {
     const refused = guard('guard-others', bash(command));
     assert.equal(refused.code, 2, command);
     assert.match(refused.said, /End only what you started, by the id you kept/);
   }
-  for (const command of ["kill $(pgrep -P $$)", "kill -- -$(ps -o pgid= $pid | tr -d ' ')", "ps -p 1234 -o pid= | xargs kill", "git log | grep ps | xargs echo kill", 'kill $pid', 'node server.js & pid=$!; sleep 1; kill $pid', 'git commit -m "ended by pid, not with pkill"', 'docker stop sz-test-1', 'xcrun simctl shutdown 5E3A', 'lsof -nP -iTCP:3000 -sTCP:LISTEN', "cat > note.md <<'EOF'\nnever run pkill here\nEOF", 'pgrep -f next', 'ps -o pid,lstart,command -p 1234', 'ps -o pid= -p $pid | grep -q . && kill $pid', 'kill $(cat .sz/server.pid)']) {
+  for (const command of ["kill $(pgrep -P $$)", "kill -- -$(ps -o pgid= $pid | tr -d ' ')", "ps -p 1234 -o pid= | xargs kill", "git log | grep ps | xargs echo kill", 'kill $pid', 'node server.js & pid=$!; sleep 1; kill $pid', 'git commit -m "ended by pid, not with pkill"', 'docker stop sz-test-1', 'xcrun simctl shutdown 5E3A', 'lsof -nP -iTCP:3000 -sTCP:LISTEN', "cat > note.md <<'EOF'\nnever run pkill here\nEOF", 'pgrep -f next', 'ps -o pid,lstart,command -p 1234', 'ps -o pid= -p $pid | grep -q . && kill $pid', 'kill $(cat .sz/server.pid)', 'ps -o ppid= -p $pid', 'kill $pid; echo $PPID', 'ps -o pid,ppid,command -p $pid; kill $pid']) {
     assert.equal(guard('guard-others', bash(command)).code, 0, command);
   }
 });
@@ -170,4 +170,53 @@ test('guard-others refuses shell chaining, redirection, or substitution on sz ju
 
 test('a guard never blocks on input it cannot read', () => {
   for (const name of ['guard-others', 'guard-live', 'guard-paid-image']) assert.equal(guard(name, 'not json').code, 0, name);
+});
+
+test('a comment is no part of a command: a quote in it hides nothing after it, and a word in it refuses nothing', () => {
+  for (const [name, command] of [
+    ['guard-others', "# Let's stop the dev server\npkill -f 'next dev'"],
+    ['guard-others', "cd app\n# the old server won't quit\nkillall node\nnpm run dev"],
+    ['guard-live', "# don't keep the old rows\nsupabase db reset --linked"],
+    ['guard-live', "# let's start clean\npsql \"$DATABASE_URL\" -c 'drop table users'"],
+  ]) assert.equal(guard(name, bash(command)).code, 2, command);
+  for (const [name, command] of [
+    ['guard-others', '# end our server by its pid, not pkill\nkill $pid'],
+    ['guard-others', 'npm run dev # never pkill here'],
+    ['guard-live', '# not supabase db reset --linked\nsupabase db reset'],
+    ['guard-live', 'curl https://example.com/#top && echo a#b'],
+  ]) assert.equal(guard(name, bash(command)).code, 0, command);
+});
+
+test('guard-others refuses a pid picked by a port however it was read, and lets a session look after it ended its own', () => {
+  for (const command of ["PID=$(lsof -i :3000 | grep LISTEN | awk '{print $2}')\nkill -9 $PID", "pid=$(lsof -nP -iTCP:3000 -sTCP:LISTEN | awk 'NR==2{print $2}'); kill $pid", 'ps aux | grep next; kill $(pgrep -f next)', 'kill $pid; pgrep -f vite | xargs kill']) {
+    assert.equal(guard('guard-others', bash(command)).code, 2, command);
+  }
+  for (const command of ['kill $pid; sleep 1; ps aux | grep server.js | grep -v grep', 'kill 4242 && sleep 1 && pgrep -f "next dev" || echo stopped', 'kill $SERVER_PID; sleep 1; lsof -ti :3000 || echo "port free"', 'pkill -P $pid', 'pkill -TERM -P $pid; kill $pid']) {
+    assert.equal(guard('guard-others', bash(command)).code, 0, command);
+  }
+});
+
+test('guard-live refuses a hosted Supabase project named by --project-ref, and stored files, which are hosted unless --local', () => {
+  for (const command of ['supabase db reset --project-ref abcdefghijklmnopqrst', 'supabase db query --project-ref abcdefghijklmnopqrst "drop table users"', 'supabase storage rm -r ss:///avatars --experimental', 'supabase storage rm -r ss:///avatars --project-ref abcdefghijklmnopqrst --experimental']) {
+    assert.equal(guard('guard-live', bash(command)).code, 2, command);
+  }
+  for (const command of ['supabase db reset', 'supabase storage rm -r ss:///avatars --local --experimental', 'supabase storage rm --help', 'supabase db query "drop table users"']) {
+    assert.equal(guard('guard-live', bash(command)).code, 0, command);
+  }
+});
+
+test('guard-live reads psql as it is typed: a quoted table, a command over several lines, a host exported before it', () => {
+  for (const command of ['psql "$DATABASE_URL" -c \'delete from "User"\'', 'psql "$DATABASE_URL" -c "delete from only users"', 'psql \\\n  "$DATABASE_URL" \\\n  -c "drop table users"', 'psql \\\n  postgres://db.example.com/app \\\n  -c "drop table users"', 'export PGHOST=db.example.com PGUSER=app\npsql -d app -c "drop table users"']) {
+    assert.equal(guard('guard-live', bash(command)).code, 2, command);
+  }
+  for (const command of ['psql "$DATABASE_URL" -c \'delete from "User" where id = 3\'', 'psql \\\n  -h localhost \\\n  -c "drop table users"', 'export PGHOST=localhost\npsql -d app -c "drop table users"']) {
+    assert.equal(guard('guard-live', bash(command)).code, 0, command);
+  }
+});
+
+test('guard-live lets through the rehearsal it asks for: a hosted database read out, and dropped into a copy here', () => {
+  for (const command of ['pg_dump --clean --if-exists "postgres://u:p@db.example.com/app" | psql -h localhost -d app_copy', 'pg_dump --clean "postgres://u:p@db.example.com/app" > dump.sql && psql -d app_copy -f dump.sql']) {
+    assert.equal(guard('guard-live', bash(command)).code, 0, command);
+  }
+  assert.equal(guard('guard-live', bash('pg_dump --clean -d app | psql "postgres://u:p@db.example.com/app"')).code, 2);
 });

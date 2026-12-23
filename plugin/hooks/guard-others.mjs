@@ -25,6 +25,8 @@ if (standalone && (/[;|&<>`\r\n]/.test(command) || /\$\(/.test(command))) {
 }
 
 const text = runs(command);
+// What a kill can be fed: everything up to the last one. What comes after it only looks.
+const fed = /^[\s\S]*\bkill\b(?:[^;&|\n]|\|(?!\|))*/.exec(text)?.[0] ?? '';
 
 // Where a command word stands: the start of the line or of a command after a separator, a substitution, or a loop's body.
 const AT = '(^|[;&|(`\\n]|\\$\\(|\\b(do|then|else|eval)\\s|\\s-\\w*c\\s)\\s*(sudo\\s+)?';
@@ -42,8 +44,14 @@ function byName(line) {
   }
   return false;
 }
+/**
+ * The parent of a process, looked up and ended in one command: nobody has read what it is, and the parent of what a
+ * session started is the session itself.
+ */
+const PARENT = new RegExp(`${AT}kill\\b[^;&|\\n]*\\$\\{?PPID\\b`);
+const parentOf = (line) => PARENT.test(line) || (/\bkill\b/.test(line) && new RegExp(`${AT}ps\\b[^;&|\\n)\`]*\\s-o\\s*ppid=?(?![\\w,])`).test(line));
 const which = [
-  [new RegExp(`${START}(sudo\\s+)?(pkill|killall)\\b`), 'every process a name or a pattern fits'],
+  [new RegExp(`${START}(sudo\\s+)?(pkill(?![^;&|\\n]*\\s-P\\s)|killall)\\b`), 'every process a name or a pattern fits'],
   [/\bkill\b[^;&\n]*(\$\(|`)\s*(sudo\s+)?fuser\b/, 'whatever is listening on a port'],
   [/\blsof\b[^;\n]*\|[^;\n]*\bkill\b/, 'whatever is listening on a port'],
   [/\bkill\b[^;\n]*(\$\(|`)\s*lsof\b/, 'whatever is listening on a port'],
@@ -54,9 +62,10 @@ const which = [
   [/\bdocker\s+(system|container|volume|network|image|builder)\s+prune\b/, 'everything Docker holds on this machine that is not in use right now'],
   [/\bsimctl\s+(shutdown|erase|delete)\s+all\b/, 'every simulator on this machine'],
 ].find(([pattern]) => pattern.test(text))?.[1]
-  ?? (byName(text) ? 'every process a name or a pattern fits' : null)
+  ?? (byName(fed) ? 'every process a name or a pattern fits' : null)
+  ?? (parentOf(fed) ? "the parent of a process, which is often the owner's own session" : null)
   // The ids `lsof -t` prints, handed to a kill later in the same command.
-  ?? (/\blsof\b[^;&|\n]*\s-[a-hj-su-zA-Z]*t/.test(text) && /\bkill\b/.test(text) ? 'whatever is listening on a port' : null);
+  ?? (/\blsof\b[^;&|\n]*\s-[a-hj-su-zA-Z]*t|(\$\(|`)\s*(sudo\s+)?lsof\b[^;&|\n]*\s-\w*i/.test(fed) ? 'whatever is listening on a port' : null);
 if (!which) process.exit(0);
 
 process.stderr.write(`This would end ${which}: things this work did not start. Other work of the owner's runs on this machine (other projects' servers, their simulators and containers), and a server answering on a port you wanted is theirs, not a leftover of yours.

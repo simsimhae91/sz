@@ -109,6 +109,11 @@ export function runs(text, depth = 0) {
       kept += char;
       continue;
     }
+    if (word === null && char === '#') {
+      // A comment: nothing in it is run, and a quote in it opens nothing.
+      while (i + 1 < bare.length && bare[i + 1] !== '\n') i += 1;
+      continue;
+    }
     if (word === null) {
       word = '';
       script = handsOn();
