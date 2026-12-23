@@ -306,9 +306,53 @@ export function workFiles(root, life, more = [], memo) {
   return [...all].sort();
 }
 
-// Many lines look at the same files. Within one look a file is statted once; within one process it is read once for
-// as long as it stays the same file.
+// Many lines look at the same files. Within one look a file is statted once, and it is read once for as long as it
+// stays the same file: in this process, and in the ones after it, because a hook is a new process at every stop and a
+// project can hold gigabytes.
 const read = new Map();
+const earlier = new Map(); // what a process before this one read, from the file the hook keeps
+const recalled = new Set();
+// A file that changed this shortly before it was read could change again within the same tick of a file system's clock
+// (two seconds on the coarsest). It is not kept for the next process.
+const SETTLED_MS = 2_000;
+const readsFile = (root) => join(projectRunDir(root), 'reads');
+
+function recallReads(root) {
+  if (recalled.has(root)) return;
+  recalled.add(root);
+  try {
+    for (const [file, [version, inside]] of Object.entries(JSON.parse(readFileSync(readsFile(root), 'utf8')))) earlier.set(join(root, file), { version, sha: inside, settled: true });
+  } catch {
+    // none kept, or not readable: every file is read
+  }
+}
+
+/**
+ * Keeps what this process read for the next one. The hook calls it as it ends; a command the session runs does not,
+ * because in the session's sandbox it may not write here.
+ */
+export function keepReads() {
+  for (const root of recalled) {
+    const files = {};
+    let fresh = false;
+    for (const [path, one] of read) {
+      if (!one.settled || !path.startsWith(root + sep)) continue;
+      files[relative(root, path)] = [one.version, one.sha];
+      if (earlier.get(path) !== one) fresh = true;
+    }
+    if (!fresh) continue;
+    const file = readsFile(root);
+    const tmp = `${file}.${process.pid}`;
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(tmp, JSON.stringify(files));
+      renameSync(tmp, file);
+    } catch {
+      // the next process reads them again
+    }
+  }
+}
+
 function shaOfFile(path, memo) {
   if (memo?.shas.has(path)) return memo.shas.get(path);
   const inside = readSha(path);
@@ -316,24 +360,31 @@ function shaOfFile(path, memo) {
   return inside;
 }
 function readSha(path) {
+  const now = Date.now();
   let version;
+  let settled;
   try {
     counts.stat += 1;
     const stat = statSync(path);
     version = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    settled = Math.max(stat.mtimeMs, stat.ctimeMs) < now - SETTLED_MS;
   } catch {
     return 'unreadable';
   }
-  const kept = read.get(path);
-  if (kept?.version === version) return kept.sha;
+  const kept = read.get(path) ?? earlier.get(path);
+  if (kept?.version === version) {
+    read.set(path, kept);
+    return kept.sha;
+  }
   let inside;
   try {
     counts.read += 1;
     inside = sha(readFileSync(path));
   } catch {
     inside = 'unreadable';
+    settled = false;
   }
-  read.set(path, { version, sha: inside });
+  read.set(path, { version, sha: inside, settled });
   return inside;
 }
 
@@ -879,6 +930,7 @@ export function circlingFor(ours, sig) {
 export function look(root) {
   const file = join(root, '.sz', 'lifecycle.md');
   if (!existsSync(file)) return { root, status: 'none' };
+  recallReads(root);
   const life = parse(readFileSync(file, 'utf8'));
   const { records, unread } = readLedger(root);
   const view = { root, life, records, unread, errors: life.errors };

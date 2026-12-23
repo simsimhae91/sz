@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -457,6 +457,38 @@ test('one look walks each list of paths once, and stats and reads each file once
   const view = look(p.root);
   assert.equal(view.lines.length, 11);
   assert.deepEqual({ ...counts }, { lists: 2, stat: 21, read: 21 }, 'two lists (out/**; out/** with notes.md), 21 files');
+  p.done();
+});
+
+test('what the hook has read it does not read again at the next stop, while each file stays the same file', async () => {
+  const p = project(THING);
+  p.owner('하나 만들어 줘');
+  p.sz('start', 'shelf/thing.md');
+  for (let n = 0; n < 6; n += 1) p.write(`out/f${n}.txt`, `v${n}`);
+  const env = { ...process.env, SZ_HEARD_DIR: join(p.root, '.heard'), SZ_RUN_DIR: join(p.root, '.running'), SZ_NTFY_DISABLE: '1', SZ_STATS: '1' };
+  const readAtStop = () => {
+    const ran = spawnSync(process.execPath, [HOOK], { cwd: p.root, encoding: 'utf8', env, input: JSON.stringify({ session_id: 'test-session', cwd: p.root, hook_event_name: 'Stop' }) });
+    return Number(/read (\d+)/.exec(ran.stderr)?.[1]);
+  };
+  const all = p.view().asked.files.length;
+  assert.equal(readAtStop(), all);
+  assert.equal(readAtStop(), all, 'a file changed a moment ago is read again: a second change could carry the same time');
+  await new Promise((ready) => setTimeout(ready, 2_100));
+  readAtStop();
+  assert.equal(readAtStop(), 0);
+
+  // Same size, and the time of its last change put back: it is still not the file that was read.
+  const file = join(p.root, 'out', 'f0.txt');
+  const { atime, mtime } = statSync(file);
+  writeFileSync(file, 'w0');
+  utimesSync(file, atime, mtime);
+  assert.equal(readAtStop(), 1);
+  assert.equal(p.ledger().findLast((record) => record.type === 'told').at.includes('unreadable'), false);
+
+  // What was kept is no more than a saving: broken or gone, every file is read.
+  const [kept] = readdirSync(join(p.root, '.running')).map((dir) => join(p.root, '.running', dir, 'reads'));
+  writeFileSync(kept, '{"out/f1.txt": 3');
+  assert.equal(readAtStop(), all);
   p.done();
 });
 

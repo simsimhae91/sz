@@ -12,7 +12,7 @@
 
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { ASKED, DO, LATER, NOT_THE_OWNER, OWNER, HEARD_KEPT, STALL_TELLS, activeJudges, append, circlingFor, circlingWords, findRoot, heardFile, heardOf, judgeTargets, lastAssistantContext, look, openWork, placeIn, renderLeft, renderStatus, stopFingerprint } from '../engine/core.mjs';
+import { ASKED, DO, LATER, NOT_THE_OWNER, OWNER, HEARD_KEPT, STALL_TELLS, activeJudges, append, circlingFor, circlingWords, findRoot, heardFile, heardOf, judgeTargets, keepReads, lastAssistantContext, look, openWork, placeIn, renderLeft, renderStatus, stopFingerprint } from '../engine/core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from '../engine/notify.mjs';
 import { VERDICT_SHAPE, readVerdict, recordVerdict } from '../engine/verdict.mjs';
 
@@ -320,6 +320,7 @@ async function main() {
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   try {
     await main();
+    keepReads();
   } catch {
     // never in the way
   }
