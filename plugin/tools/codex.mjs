@@ -9,6 +9,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const CODEX_FORCED = ['-c', 'forced_login_method="chatgpt"'];
+// Nothing of the owner's own Codex set-up reaches a run: not their config, and not the commands they once allowed to
+// run outside the sandbox (`~/.codex/rules`), which would open the sandbox for a judge as well.
+export const CODEX_ALONE = ['--ignore-user-config', '--ignore-rules'];
 export const CODEX_LOGIN_RE = /not logged in|chatgpt login is required/i;
 const LOGIN_TIMEOUT_MS = 10_000;
 const DEFAULT_OUTPUT_LIMIT = 60_000;

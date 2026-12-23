@@ -210,6 +210,8 @@ test('sz judge runs codex in an isolated copy with pinned model/effort, strips k
     assert.deepEqual(status.args, ['login', 'status']);
     assert.equal(exec.args[0], 'exec');
     assert.ok(exec.args.includes('--ignore-user-config'));
+    // The owner's own allow rules (~/.codex/rules) run a command outside the sandbox: a judge must not inherit them.
+    assert.ok(exec.args.includes('--ignore-rules'));
     assert.ok(exec.args.includes('--ephemeral'));
     assert.ok(exec.args.includes('forced_login_method="chatgpt"'));
     assert.equal(exec.args[exec.args.indexOf('-m') + 1], 'gpt-6.2-sol');

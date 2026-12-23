@@ -257,7 +257,7 @@ test('signed in with ChatGPT: codex runs isolated (--ignore-user-config --epheme
     assert.deepEqual(status.args, ['login', 'status'], 'the login is asked first, without the forced flag');
     assert.deepEqual(exec.args.slice(0, 3), ['-c', 'forced_login_method="chatgpt"', 'exec']);
     const line = exec.args.join(' ');
-    for (const flag of ['--ignore-user-config', '--ephemeral', '--json', '--skip-git-repo-check', '--enable image_generation', '-s workspace-write']) {
+    for (const flag of ['--ignore-user-config', '--ignore-rules', '--ephemeral', '--json', '--skip-git-repo-check', '--enable image_generation', '-s workspace-write']) {
       assert.ok(line.includes(flag), `missing ${flag} in: ${line}`);
     }
     assert.equal(exec.args.at(-1), '-', 'the brief comes on stdin');

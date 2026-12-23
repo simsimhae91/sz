@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { ASKED, CANNOT, WITHHELD_ENV, shaOf, findRoot, judgeTargets, look, newestChange, renderDone, renderLeft, renderStatus, startJudgeMarker, append } from './core.mjs';
 import { formatNotifyMiss, notifyCapped, retryUnnotifiedCapped } from './notify.mjs';
 import { readVerdict, recordVerdict } from './verdict.mjs';
-import { CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
+import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, parseCodexEvents, probeWrite, runCodex, withoutKeys } from '../tools/codex.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_BIN = join(HERE, '..', 'bin');
@@ -41,7 +41,7 @@ const REJUDGE_TOTAL_BLOCKS_MAX = 20;
 const USAGE = `쓰는 법: sz judge [<id> …] [--with codex] [--model <모델>] [--effort low|medium|high|xhigh]
   기본값: --with ${DEFAULT_RUNNER} --model ${DEFAULT_MODEL} --effort ${DEFAULT_EFFORT} (done: 권장 줄은 자동 ${LOW_EFFORT}, asked 와 주인이 다시 보라고 한 capped 줄은 자동 ${HIGH_EFFORT})
   프로젝트의 임시 사본(APFS copy-on-write)에서 독립 판정자를 실행하고 결과를 원본 장부에 적는다.
-  유저의 ~/.codex/config.toml 은 읽지 않으며 ChatGPT 구독 로그인으로만 실행한다(샌드박스 밖 실행 필요).
+  유저의 ~/.codex/config.toml 과 rules 는 읽지 않으며 ChatGPT 구독 로그인으로만 실행한다(샌드박스 밖 실행 필요).
   종료 코드: 0 판정 통과(또는 할 줄 없음), 1 통과 못 함·실패, 2 인자 오류·거절, 3 명령 샌드박스에 막힘`;
 
 const say = (text) => process.stdout.write(`${text}\n`);
@@ -371,7 +371,7 @@ export async function judge(argv, env = process.env) {
     try {
       const args = [
         'exec',
-        '--ignore-user-config',
+        ...CODEX_ALONE,
         ...CODEX_FORCED,
         '-m', ask.model,
         '-c', `model_reasoning_effort="${effort}"`,

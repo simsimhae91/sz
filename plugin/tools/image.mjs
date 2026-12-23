@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { inflateSync } from 'node:zlib';
-import { CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, probeWrite, runCodex, withoutKeys } from './codex.mjs';
+import { CODEX_ALONE, CODEX_FORCED, CODEX_LOGIN_RE, codexBin, codexHome, codexLogin, codexWords, probeWrite, runCodex, withoutKeys } from './codex.mjs';
 
 class ImageError extends Error {
   constructor(message, sandboxed = false) {
@@ -396,7 +396,7 @@ async function makeImage(ask, env) {
   const args = [
     ...CODEX_FORCED,
     'exec',
-    '--ignore-user-config',
+    ...CODEX_ALONE,
     '--ephemeral',
     '--json',
     '--skip-git-repo-check',
