@@ -709,7 +709,7 @@ export function heardIn(root, session) {
 // What the harness puts where the owner's message would be: a background task's report, a reminder, a command's
 // echo, another session's note, a question one of the session's own agents sent it. Those are a tool's words, not
 // the owner's. The hook is handed the text and nothing about who sent it, so the wrapper is all there is to go by.
-export const NOT_THE_OWNER = /^\s*(<(task-notification|system-reminder|local-command-|command-(name|message|args)|bash-(input|stdout|stderr)|teammate-message|agent-message|channel)|Another Claude session sent a message:|\[Request interrupted by user|\[SYSTEM NOTIFICATION)/;
+export const NOT_THE_OWNER = /^\s*(<(task-notification|system-reminder|local-command-|command-(name|message|args)|bash-(input|stdout|stderr)|teammate-message|agent-message|cross-session-message|channel)|Another Claude session sent a message:|\[Request interrupted by user|\[SYSTEM NOTIFICATION)/;
 
 /**
  * What the owner typed where this work is, read from a Claude Code session's own record (its .jsonl). A work that
