@@ -274,6 +274,8 @@ test('the judge can run a server of its own and the internet stays closed; a cod
     assert.deepEqual(allowed.sort(), ['127.0.0.1', '::1', 'localhost'], 'only this machine');
     assert.equal(exec.args[exec.args.indexOf('-s') + 1], 'workspace-write');
     assert.match(exec.input, /open it on localhost/);
+    // An app that dies in the sandbox puts a crash window on the owner's screen: the judge is told which browser is not one.
+    if (process.platform === 'darwin') assert.match(exec.input, /No browser app starts here[\s\S]+`chrome-headless-shell`/);
 
     const old = fakeCodex(p.root, 'ok', { verdict, oldCodex: true });
     p.write('out/a.txt', 'hello again');

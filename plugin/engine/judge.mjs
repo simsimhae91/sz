@@ -257,8 +257,9 @@ function priorFailSection(ids, view) {
 /** What this sandbox opens and what it does not: a judge cannot know it, and finds out at the cost of the look. */
 const SANDBOX = [
   "What this sandbox opens: this machine's own ports. Start the work's own server from this copy and open it on localhost, on a port nothing answers on yet; what already answers on this machine was not started from this copy, so it is neither what you judge nor yours to change.",
-  // Seen 2026-12-23 on macOS: Chromium's other processes cannot register with the system here, and WebKit does not start.
-  ...(process.platform === 'darwin' ? ['A Chromium browser starts here only headless and in one process: `--single-process --no-zygote --no-sandbox`.'] : []),
+  // Seen 2026-12-23 on macOS: an app has to register with the system as it starts, this sandbox refuses it, and macOS
+  // shows the owner a window for each one that dies of it. The shell is no app, but its other processes cannot register.
+  ...(process.platform === 'darwin' ? ["No browser app starts here, whatever its flags: Google Chrome, Chromium and Playwright's WebKit die at once, and every try puts a crash window on the owner's screen. Do not start one. What starts is `chrome-headless-shell` (Playwright keeps it under `~/Library/Caches/ms-playwright`), with `--single-process --no-zygote --no-sandbox`."] : []),
   "What it does not open: the internet, an app's own window, and anything that needs permission to leave the sandbox. A line that can only be looked at through one of these is `cannot`, saying which.",
 ].join(' ');
 
