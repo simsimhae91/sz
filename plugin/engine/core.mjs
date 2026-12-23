@@ -637,7 +637,7 @@ function isJudgeAlive(entry, realRoot) {
     if (!match) return false;
     const [, stat, cmd] = match;
     if (stat.startsWith('Z')) return false;
-    if (!/\bsz\b.*\bjudge\b|\bcli\.mjs\b.*\bjudge\b/i.test(cmd)) return false;
+    if (!/(^|[\s/])(sz|cli\.mjs)\s+judge(\s|$)/.test(cmd)) return false;
   } catch (err) {
     if (typeof err?.status === 'number' && err.status !== 0) return false;
   }

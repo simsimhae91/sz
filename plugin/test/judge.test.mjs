@@ -827,6 +827,11 @@ must:
       }));
       assert.deepEqual(activeJudges(p.project, { ...process.env, SZ_RUN_DIR: p.running }), []);
       assert.equal(existsSync(reusedFile), false, 'reused non-judge PID marker pruned');
+      // A folder called sz with a file called judge in it is not a judge.
+      const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)', '/home/me/sz/test/judge.test.mjs'], { stdio: 'ignore' });
+      children.push(other);
+      writeFileSync(reusedFile, JSON.stringify({ pid: other.pid, root: p.project, startedAt: new Date().toISOString(), timeoutMs: 900_000, targets: [{ key: p.line('make.m1').key, id: 'make.m1', at: p.line('make.m1').hash }] }));
+      assert.deepEqual(activeJudges(p.project, { ...process.env, SZ_RUN_DIR: p.running }), []);
     }
   } finally {
     for (const child of children) {
