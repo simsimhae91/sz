@@ -232,7 +232,7 @@ test('every moment the plugin works at runs its hook', () => {
 });
 
 test('guard-live refuses what deletes an app, a project or a database at the other places that host them', () => {
-  for (const command of ['gcloud projects delete my-app', 'firebase projects:delete my-app', 'railway down', 'netlify sites:delete', 'heroku apps:destroy my-app', 'dropdb -h db.example.com app']) assert.equal(guard('guard-live', bash(command)).code, 2, command);
+  for (const command of ['gcloud projects delete my-app', 'firebase projects:delete my-app', 'railway down', 'netlify sites:delete', 'heroku apps:destroy my-app', 'dropdb -h db.example.com app', 'redis-cli --uri redis://u:p@r.example.com flushall']) assert.equal(guard('guard-live', bash(command)).code, 2, command);
 });
 
 test('guard-others refuses a process picked by its port with fuser or a kept lsof', () => {

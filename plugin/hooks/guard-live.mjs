@@ -13,8 +13,6 @@ if (command === null) process.exit(0);
 
 const text = runs(command);
 const HERE = '(127\\.0\\.0\\.1|localhost|host\\.docker\\.internal|\\[::1\\]|::1|0\\.0\\.0\\.0)';
-// A database address that is not on this machine: `scheme://user:pass@host`.
-const elsewhere = new RegExp(`\\b[a-z][a-z0-9+]*://[^\\s"'@/]*@(?!${HERE}[:/])[^\\s"'/:]+`, 'i');
 // A `delete from <table>` with nothing after it (no where) empties the table. (As first written, a word boundary
 // was asked for after the closing quote or semicolon, where there is none, so such a statement inside quotes was
 // never seen.)
@@ -29,7 +27,7 @@ const TOOLS = {
   dropdb: { host: ['-h', '--host'], name: [], other: ['-U', '--username', '-p', '--port', '--maintenance-db'] },
   mysql: { host: ['-h', '--host'], name: [], other: ['-u', '--user', '-P', '--port', '-e', '--execute', '-D', '--database', '-S', '--socket'] },
   mongosh: { host: ['--host'], name: [], other: ['-u', '--username', '-p', '--password', '--port', '--eval', '-f', '--file', '--authenticationDatabase'], first: true },
-  'redis-cli': { host: ['-h'], name: ['-u'], other: ['-p', '-a', '--user', '--pass', '-n'] },
+  'redis-cli': { host: ['-h'], name: ['-u', '--uri'], other: ['-p', '-a', '--user', '--pass', '-n'] },
   supabase: { host: [], name: ['--db-url'], other: [], away: ['--linked', '--project-ref'] },
 };
 TOOLS.mariadb = TOOLS.mysql;
