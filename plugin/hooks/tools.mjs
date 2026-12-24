@@ -4,7 +4,7 @@
 // (lifecycles/refs/tools.md) and what is on this computer ($SZ_TOOLS_FILE, or ~/.studio-zero/tools.md), which every
 // project on it shares and no repository holds. A page the session has to open was opened by 9 sessions of 24. The
 // agents a session starts are not told a second time: the session hands on what they need, and the page would cost
-// each of them 2,500 tokens (docs/runs/2026-12-24-tools-record.md). A resumed session still has it.
+// each of them 2,500 tokens. A resumed session still has it.
 // It refuses nothing, and a call it cannot read goes on without it.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
