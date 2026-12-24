@@ -759,8 +759,8 @@ function typedText(record) {
 // Where a person types to Claude Code. A session opened anywhere else was opened by a program, and a prompt a program
 // sent is the program's, whoever it serves. An editor may send what a person typed in the same way: such a row says
 // that a person is where it came from.
-export const TYPED_AT = new Set(['cli', 'claude-vscode', 'claude-desktop']);
-const isByProgram = ({ entrypoint, promptSource, origin, attachment }) => (origin ?? attachment?.origin)?.kind !== 'human' && (promptSource === 'sdk' || (entrypoint !== undefined && !TYPED_AT.has(entrypoint)));
+export const TYPED_AT = new Set(['cli', 'claude-vscode', 'claude-desktop', 'claude-desktop-3p', 'ssh-remote']);
+const isByProgram = ({ entrypoint, promptSource, turnOrigin, origin, attachment }) => (origin ?? attachment?.origin)?.kind !== 'human' && (['sdk', 'system'].includes(promptSource) || turnOrigin === 'sdk' || (entrypoint != null && !TYPED_AT.has(entrypoint)));
 
 /**
  * Each message a person typed, read from a Claude Code session's own record (its .jsonl), with the folder it was

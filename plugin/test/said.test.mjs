@@ -64,6 +64,8 @@ test('only the person’s own words: no answer, no result of a tool, nothing a p
     typed('작업자에게 보낸 말', '2026-02-03T10:02:00Z', { isSidechain: true }),
     typed('프로그램이 시킨 말', '2026-02-03T10:03:00Z', { entrypoint: 'sdk-cli' }),
     typed('다른 앱의 프로그램이 시킨 말', '2026-02-03T10:03:20Z', { entrypoint: 'some-app', promptSource: 'sdk', turnOrigin: 'sdk' }),
+    typed('하네스의 프로그램이 넣은 말', '2026-02-03T10:03:25Z', { entrypoint: 'cli', promptSource: 'system' }),
+    typed('누가 넣었는지만 적힌 프로그램의 말', '2026-02-03T10:03:30Z', { entrypoint: 'cli', turnOrigin: 'sdk' }),
     typed('편집기에 친 줄', '2026-02-03T10:03:40Z', { entrypoint: 'claude-vscode', promptSource: 'sdk', origin: { kind: 'human' } }),
     typed('<command-name>/look</command-name><command-args>첫 화면만</command-args>', '2026-02-03T10:04:00Z'),
   ]);
@@ -147,8 +149,15 @@ test('another project made where a worktree used to be is another project, whate
   repository(side);
   record(PROFILE, repo, 'n', [typed('처음 저장소에서 한 말', '2026-02-15T10:00:00Z', { cwd: repo })]);
   record(PROFILE, side, 'o', [typed('그 자리에 새로 만든 저장소에서 한 말', '2026-02-15T11:00:00Z', { cwd: side })]);
+  for (const env of [{}, { GIT_DIR: join(side, '.git') }, { GIT_COMMON_DIR: join(side, '.git') }]) assert.equal(said([], { cwd: repo, env }).stdout, '[2026-02-15 10:00] 처음 저장소에서 한 말\n', JSON.stringify(env));
+  // A submodule's own files are kept inside its repository's.
+  const inside = join(repo, 'part');
+  git(repo, 'worktree', 'add', '-q', inside);
+  rmSync(inside, { recursive: true });
+  git(repo, 'submodule', '--quiet', 'add', side, 'part');
+  record(PROFILE, inside, 'q', [typed('그 자리에 넣은 부분 저장소에서 한 말', '2026-02-15T12:00:00Z', { cwd: inside })]);
   assert.equal(said([], { cwd: repo }).stdout, '[2026-02-15 10:00] 처음 저장소에서 한 말\n');
-  assert.equal(said([], { cwd: repo, env: { GIT_DIR: join(side, '.git') } }).stdout, '[2026-02-15 10:00] 처음 저장소에서 한 말\n');
+  assert.equal(said([], { cwd: inside }).stdout, '[2026-02-15 12:00] 그 자리에 넣은 부분 저장소에서 한 말\n');
 });
 
 test('outside a repository only the sessions opened in that very folder are read, and a repository at home is no project', () => {
@@ -181,6 +190,7 @@ test('what was pasted is told apart from what was typed, and so is what an edito
     typed('열쇠는 ghp_0123456789abcdefghijABCDEFGHIJ 이거', '2026-02-10T14:00:00Z'),
     typed('<pasted_content id="c3" path="/x/긴 글.txt">경로가 붙은 남의 글</pasted_content id="c3"> 뒤에 친 말', '2026-02-10T15:00:00Z'),
     typed('npm_config_registry_url 을 바꿔', '2026-02-10T16:00:00Z'),
+    typed('postgres://me:open-sesame@db.local/x 와 sb_secret_0123456789abcdef 로', '2026-02-10T17:00:00Z'),
   ]);
   const { stdout } = run([]);
   assert.match(stdout, /이 글을 봐줘\n\[붙여 넣은 글 [\d,]+자: 남의 글\..{40,80}…\]\n이 글은 틀렸다\n/);
@@ -188,12 +198,14 @@ test('what was pasted is told apart from what was typed, and so is what an edito
   assert.doesNotMatch(stdout, /<\/system-reminder|아침마다|ghp_/);
   assert.match(stdout, /열쇠는 \[가린 열쇠\] 이거/);
   assert.match(stdout, /\[붙여 넣은 글 11자: 경로가 붙은 남의 글\] 뒤에 친 말\n.*npm_config_registry_url 을 바꿔\n/);
+  assert.match(stdout, /postgres:\/\/me:\[가린 열쇠\]@db\.local\/x 와 \[가린 열쇠\] 로\n/);
 });
 
 test('a word that was looked for is in what is shown, however far in it stands and in whatever case it was typed', () => {
-  const run = own('search', [typed(`${'앞 내용 '.repeat(400)}결정: Garden 의 색은 초록${' 뒤 내용'.repeat(400)}`, '2026-02-11T10:00:00Z'), typed(`<pasted_content id="b2">${'긴 보고서 '.repeat(400)}결론은 보라${' 끝'.repeat(400)}</pasted_content id="b2">`, '2026-02-11T11:00:00Z')]);
+  const run = own('search', [typed(`${'앞 내용 '.repeat(400)}sk-ant-${'0a'.repeat(400)} 바로 뒤의 주황${' 뒤 내용'.repeat(400)}`, '2026-02-11T09:00:00Z'), typed(`${'앞 내용 '.repeat(400)}결정: Garden 의 색은 초록${' 뒤 내용'.repeat(400)}`, '2026-02-11T10:00:00Z'), typed(`<pasted_content id="b2">${'긴 보고서 '.repeat(400)}결론은 보라${' 끝'.repeat(400)}</pasted_content id="b2">`, '2026-02-11T11:00:00Z')]);
   assert.match(run(['garden', '초록']).stdout, /^\[2026-02-11 10:00\] … .*Garden 의 색은 초록.* … \([\d,]+자 더\)\n$/);
   assert.match(run(['보라']).stdout, /^\[2026-02-11 11:00\] \[붙여 넣은 글 [\d,]+자: … .*결론은 보라.* …\]\n$/);
+  assert.doesNotMatch(run(['주황']).stdout, /(0a){6}/, 'no part of a key that was cut before it was hidden');
 });
 
 test('room is kept to: a little of a long message, no half of a letter, and an older one that still fits', () => {
@@ -219,6 +231,11 @@ test('what cannot be read is passed over, and a session that went on elsewhere i
   const run = starts({ cwd });
   assert.deepEqual([run.status, run.stderr], [0, '']);
   assert.match(run.stdout, /옮기기 전에 한 말\n.*옮긴 뒤에 한 말\n/);
+});
+
+test('a session is told however late the end of what it hands its hooks comes', () => {
+  const late = spawnSync('/bin/sh', ['-c', '{ printf %s "$HANDED"; sleep 0.4; } | "$0" "$@"', process.execPath, SAID, '--start'], { cwd: WORK, encoding: 'utf8', env: { ...process.env, HOME, CLAUDE_CONFIG_DIR: PROFILE, CLAUDE_CODE_ENTRYPOINT: 'cli', HANDED: JSON.stringify({ transcript_path: join(PROFILE, 'projects', 'x', 's.jsonl') }) } });
+  assert.match(late.stdout, /이어서 한 말/);
 });
 
 test('only a session a person opened in Claude Code is told, and nobody is where it was turned off', () => {
