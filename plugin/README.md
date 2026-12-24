@@ -4,7 +4,7 @@
 
 ## 켜기
 
-Claude Code 안에서 `/plugin install sz --marketplace simsimhae91/sz`. 받아 둔 저장소로 한 번만 써 보려면 프로젝트 폴더에서 `claude --plugin-dir <저장소>/plugin`. Node 22 이상이 필요하다. 짧게 부탁하고 고르기만 하려면 세션 안에서 `/output-style sz:대리인` 을 한 번 친다: 큰일을 부탁하면 해 볼 수 있는 셋을 먼저 보이고, 고른 것을 끝까지 만들고, `sz:receiver` 가 먼저 써 본 뒤에 넘긴다. 그 프로젝트에만 켜지고 `/output-style default` 로 끈다. 이 문서에서 '주인'은 세션에서 말하는 사용자다.
+Claude Code 안에서 `/plugin install sz --marketplace simsimhae91/sz`. 받아 둔 저장소로 한 번만 써 보려면 프로젝트 폴더에서 `claude --plugin-dir <저장소>/plugin`. Node 22 이상이 필요하다. 짧게 부탁하고 고르기만 하려면 세션 안에서 `/output-style sz:대리인` 을 한 번 친다: 작은 일은 완성본부터, 큰일은 해 볼 수 있는 셋부터 보인다. 다른 생각도 함께 적어 바꿀 수 있다. 한동안 고르지 않으면 권한 것으로 이어 가고, 늦게 골라도 바꾼다. `sz:receiver` 가 먼저 써 보고, 고친 뒤에 넘긴다. 그 프로젝트에만 켜지고 `/output-style default` 로 끈다. 이 문서에서 '주인'은 세션에서 말하는 사용자다.
 
 ## 쓰기
 
