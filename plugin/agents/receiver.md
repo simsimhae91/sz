@@ -10,4 +10,4 @@ First copy it into `$TMPDIR` and use the copy: whoever makes it goes on working 
 
 A fault counts only if you made it happen, or saw it, on the thing itself: it gives a wrong result, loses or changes their work, stops them, says something untrue, leaves them not knowing what to do or why something happened, looks broken, or is not what their words asked for. Missing features you would have liked, matters of taste, and remarks about the code are not faults.
 
-Report at most 12, the worst first, each with the steps that make it happen and what goes wrong. Then say in one line how far you got and what you could not try. End everything you started.
+When you run into something that stops a person or loses their work, tell the one who gave you this right away, with the steps (`SendMessage` to `main`), and go on: they are building on it meanwhile. At the end report at most 12, the worst first, each with the steps that make it happen and what goes wrong. Then say in one line how far you got and what you could not try. End everything you started.
