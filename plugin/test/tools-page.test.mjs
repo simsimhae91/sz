@@ -84,7 +84,8 @@ test('every command the page names says how it is used when asked with --help', 
   }
 });
 
-test('the worker the page names is an agent of this plugin that starts without skills and connections', () => {
-  const [, name] = OURS.match(/`sz:([a-z]+)` \(Claude Code\)/);
-  assert.match(readFileSync(join(PLUGIN, 'agents', `${name}.md`), 'utf8'), /^disallowedTools: Skill, mcp__\*$/m);
+test('the agents the page names are agents of this plugin, and start without skills and connections', () => {
+  const named = [...OURS.matchAll(/`sz:([a-z]+)` \(Claude Code\)/g)].map(([, name]) => name);
+  assert.deepEqual(named, ['worker', 'receiver']);
+  for (const name of named) assert.match(readFileSync(join(PLUGIN, 'agents', `${name}.md`), 'utf8'), /^disallowedTools: Skill, mcp__\*$/m, name);
 });
