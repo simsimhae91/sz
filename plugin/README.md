@@ -53,15 +53,13 @@ sz 는 이름을 불러야 시작한다("sz 로", `/sz:run`). 요청이 관련 �
 | `code` | 팔지 않는 일반 소프트웨어 구현 (`spike` → `spec` → `build`) | 도구 하나의 첫 코어 |
 | `document` `novel` `world` `concept-art` `promo-video` `marketing` | 문서, 소설, 세계관, 컨셉 아트, 홍보 영상, 마케팅. 같은 네 단계다. 막는 줄 없이 권장 경로만 있고, 완료는 `asked` 가 가른다 | 없음 |
 
-새 절차는 `lifecycles/LIFECYCLE.md` 의 형식으로 마크다운 한 장을 쓰고 `sz start <경로>` 로 시작한다. 엔진은 고치지 않는다. `lifecycles/refs/` 에는 모든 일에 해당하는 규칙과 사실만 있다. 자기 취향이나 자기 컴퓨터에 대한 것은 `CLAUDE.md` 에 적는다: 그쪽이 먼저다.
+새 절차는 `lifecycles/LIFECYCLE.md` 의 형식으로 마크다운 한 장을 쓰고 `sz start <경로>` 로 시작한다. 엔진은 고치지 않는다. `lifecycles/refs/` 에는 모든 일에 해당하는 규칙과 사실만 있다. 자기 취향은 `CLAUDE.md` 에 적는다: 그쪽이 먼저다. 자기 컴퓨터에 있는 도구와 그 한계는 `~/.studio-zero/tools.md` 에 적는다.
 
 ## 꺼내 쓰는 도구
 
-거쳐야 하는 단계가 아니고, 일이 필요로 할 때 쓴다: 레퍼런스 창고(`sz-refs`), 영상 분석(`sz-film`), ChatGPT 구독으로 그림 만들기(`sz-image`), 도트 검사(`sz-pixel`), 키체인의 키 넘기기(`sz-keys`), 카카오·Google 로그인 중계(`sz-login`). 부르는 법과 필요한 것은 [lifecycles/refs/tools.md](lifecycles/refs/tools.md)에 있다.
+거쳐야 하는 단계가 아니고, 일이 필요로 할 때 쓴다: 레퍼런스 창고(`sz-refs`), 영상 분석(`sz-film`), ChatGPT 구독으로 그림 만들기(`sz-image`), 도트 검사(`sz-pixel`), 키체인의 키 넘기기(`sz-keys`), 카카오·Google 로그인 중계(`sz-login`). 필요한 것과 한계는 [lifecycles/refs/tools.md](lifecycles/refs/tools.md)에, 부르는 법은 `--help` 에 있다. 플러그인이 켜진 모든 폴더에서, 세션이 시작할 때 훅(`tools`)이 이 쪽과 `~/.studio-zero/tools.md` 를 그대로 보여 준다.
 
-## 가드
-
-세션이 어떤 일을 하든 켜져 있는 훅 셋이다.
+## 가드 (세션이 어떤 일을 하든 켜져 있는 훅 셋)
 
 | 훅 | 막는 것 |
 |---|---|
@@ -79,6 +77,7 @@ sz 는 이름을 불러야 시작한다("sz 로", `/sz:run`). 요청이 관련 �
 | 무엇 | 어디로 | 언제 |
 |---|---|---|
 | 세션에서 친 말과 바로 앞 응답의 일부 | 이 컴퓨터의 `~/.studio-zero/heard/`. 세션마다 최근 20개, 30일 뒤 지운다 | 플러그인이 켜진 **모든 폴더의 모든 세션**에서. sz 를 시작하기 전에 한 말도 그 일의 말로 쓰기 위해서다 |
+| 자기 컴퓨터에 있는 도구와 그 한계 | 이 컴퓨터의 `~/.studio-zero/tools.md`. 내용은 세션마다 모델에게 간다 | 세션이 제안한 줄을 승인했을 때, 적힌 한계가 사라진 것을 세션이 확인했을 때 |
 | 진행 중인 일에서 친 말, 판정. 훅이 읽은 파일의 이름과 해시 | 프로젝트의 `.sz/ledger.jsonl`. 이름과 해시는 `~/.studio-zero/running/` | sz 의 일이 열려 있을 때. 공개 저장소라면 `.gitignore` 에 `.sz/` 를 넣는다 |
 | 프로젝트의 임시 사본. env 파일(`.env*`, `*.env`, `*.env.*`, `.envrc*`, `.dev.vars*`, `.flaskenv`)은 비우고, `.env.example` 같은 견본은 그대로 둔다 | 이 컴퓨터에 만들고, Codex 가 그 안에서 읽은 것은 OpenAI 로 간다 | `sz judge` 를 돌릴 때 |
 | 통과하지 못한 줄과 그 이유 | ntfy 서버(기본은 공용 `https://ntfy.sh`) | 키체인에 `notify/ntfy/topic` 을 넣었을 때만. 토픽은 추측할 수 없는 문자열로 정한다 |

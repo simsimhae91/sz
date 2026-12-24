@@ -228,6 +228,7 @@ test('every moment the plugin works at runs its hook', () => {
     ['UserPromptSubmit', '', 'gate'], ['Stop', '', 'gate'], ['SessionStart', 'startup', 'gate'], ['SessionStart', 'compact', 'gate'],
     ['SubagentStop', 'sz:judge', 'gate'], ['PreToolUse', 'Agent', 'gate'], ['PreToolUse', 'Task', 'gate'],
     ['PreToolUse', 'mcp__openai-image__gpt_image_generate', 'guard-paid-image'],
+    ['SessionStart', 'startup', 'tools'], ['SessionStart', 'clear', 'tools'], ['SessionStart', 'compact', 'tools'],
   ]) assert.ok(runs(event, value).includes(name), `${event} ${value} runs ${name}`);
 });
 
