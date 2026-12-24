@@ -72,3 +72,14 @@ test('what every session reads stays short, and says that a limit may be out of 
   assert.ok(OURS.length <= 2_000, `refs/tools.md: ${OURS.length} characters, at most 2,000`);
   assert.match(OURS, /낡았을 수 있다/);
 });
+
+test('every command the page names says how it is used when asked with --help', () => {
+  const named = [...OURS.matchAll(/^- `(sz(?:-[a-z]+)?(?: [a-z]+)?)`/gm)].map(([, name]) => name);
+  assert.ok(named.length >= 7, named.join(', '));
+  for (const name of named) {
+    const [command, ...words] = name.split(' ');
+    const run = spawnSync(process.execPath, [join(PLUGIN, 'bin', command), ...words, '--help'], { encoding: 'utf8', cwd: dir });
+    assert.equal(run.status, 0, `${name} --help: ${run.stderr.split('\n')[0]}`);
+    assert.ok(run.stdout.includes(name), name);
+  }
+});

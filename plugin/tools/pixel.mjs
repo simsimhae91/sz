@@ -647,7 +647,7 @@ function renderSnap(r) {
 export async function main(argv) {
   const [command, ...rest] = argv;
   const { words, opts } = parseArgs(rest);
-  if (!command || command === 'help' || opts.help) {
+  if (!command || command === 'help' || command === '--help' || command === '-h' || opts.help) {
     process.stdout.write(`${USAGE}\n`);
     return command ? 0 : 1;
   }

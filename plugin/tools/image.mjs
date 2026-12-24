@@ -485,7 +485,7 @@ async function makeImage(ask, env) {
 
 async function main(argv, env) {
   const [command, ...rest] = argv;
-  if (command === undefined || command === 'help' || command === '--help' || command === '-h') {
+  if (command === undefined || command === 'help' || argv.includes('--help') || command === '-h') {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }
