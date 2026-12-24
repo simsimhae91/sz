@@ -223,13 +223,16 @@ test('guard-live lets through the rehearsal it asks for: a hosted database read 
 
 test('every moment the plugin works at runs its hook', () => {
   const { hooks } = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const runs = (event, value) => (hooks[event] ?? []).filter(({ matcher }) => matcher === undefined || new RegExp(`^(?:${matcher})$`).test(value)).flatMap((one) => one.hooks.map(({ command }) => /hooks\/([\w-]+)\.mjs/.exec(command)[1]));
+  const runs = (event, value) => (hooks[event] ?? []).filter(({ matcher }) => matcher === undefined || new RegExp(`^(?:${matcher})$`).test(value)).flatMap((one) => one.hooks.map(({ command }) => /(?:hooks|tools)\/([\w-]+)\.mjs/.exec(command)[1]));
   for (const [event, value, name] of [
     ['UserPromptSubmit', '', 'gate'], ['Stop', '', 'gate'], ['SessionStart', 'startup', 'gate'], ['SessionStart', 'compact', 'gate'],
     ['SubagentStop', 'sz:judge', 'gate'], ['PreToolUse', 'Agent', 'gate'], ['PreToolUse', 'Task', 'gate'],
     ['PreToolUse', 'mcp__openai-image__gpt_image_generate', 'guard-paid-image'],
     ['SessionStart', 'startup', 'tools'], ['SessionStart', 'clear', 'tools'], ['SessionStart', 'compact', 'tools'],
+    ['SessionStart', 'startup', 'said'], ['SessionStart', 'clear', 'said'],
   ]) assert.ok(runs(event, value).includes(name), `${event} ${value} runs ${name}`);
+  // A conversation taken up again still holds what was said in it.
+  for (const value of ['resume', 'compact']) assert.ok(!runs('SessionStart', value).includes('said'), value);
 });
 
 test('guard-live refuses what deletes an app, a project or a database at the other places that host them', () => {
