@@ -194,9 +194,9 @@ test('the address a product gives the provider is the one registered with Kakao 
 
 test('register keeps the earlier version\'s backends.json as it was written, starts the relay, and keeps eight registered at once', async (t) => {
   const m = await machine(t);
-  // A registry the earlier version wrote (its shape, with made-up folders) is read as it is.
+  // A registry the earlier version wrote (its shape, with made-up folders) is read as it is. Its ports are below those a system hands out: one of the eight on the same port would take the entry's place.
   mkdirSync(m.logins, { recursive: true });
-  const old = { backends: [{ project: '/private/tmp/old-a/preview', api: 'http://127.0.0.1:54321', added: '2026-11-27T07:01:52.257Z' }, { project: '/Volumes/X/sz-copy', api: 'http://127.0.0.1:54095', added: '2026-11-27T07:06:30.784Z' }] };
+  const old = { backends: [{ project: '/private/tmp/old-a/preview', api: 'http://127.0.0.1:24321', added: '2026-11-27T07:01:52.257Z' }, { project: '/Volumes/X/sz-copy', api: 'http://127.0.0.1:24095', added: '2026-11-27T07:06:30.784Z' }] };
   writeFileSync(join(m.logins, 'backends.json'), `${JSON.stringify(old, null, 2)}\n`);
 
   const own = await backend('own');
