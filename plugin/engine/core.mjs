@@ -691,7 +691,7 @@ export function heardOf(file) {
   }
 }
 
-const real = (path) => {
+export const real = (path) => {
   try {
     return realpathSync(path);
   } catch {
@@ -701,7 +701,7 @@ const real = (path) => {
   }
 };
 /** Whether `where` is the folder `root` or inside it, the same folder however it is spelled. */
-function inFolder(root, where) {
+export function inFolder(root, where) {
   if (typeof where !== 'string' || where === '') return false;
   const rel = relative(real(root), real(where));
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
@@ -739,31 +739,28 @@ export function heardIn(root, session) {
 // the owner's. The hook is handed the text and nothing about who sent it, so the wrapper is all there is to go by.
 export const NOT_THE_OWNER = /^\s*(<(task-notification|system-reminder|local-command-|command-(name|message|args)|bash-(input|stdout|stderr)|teammate-message|agent-message|cross-session-message|channel)|Another Claude session sent a message:|\[Request interrupted by user|\[SYSTEM NOTIFICATION)/;
 
-/**
- * What the owner typed where this work is, read from a Claude Code session's own record (its .jsonl). A work that
- * began before this folder had a ledger has the owner's words only there. Each is a prompt a person typed: no
- * tool's result, no summary the harness wrote, nothing typed in another folder. A command they typed counts with
- * what they typed after it.
- */
 // The owner's own words sit in two kinds of row: a prompt they sent, and a message they typed while the session was
 // busy, which Claude Code hands to the session as a queued command. Anything else in a record is not theirs.
+// A message may come with parts an editor or the harness put beside the words: a file that is open, a reminder.
+const PUT_BESIDE = /^\s*<(ide_[a-z_]+|system-reminder)>[\s\S]*<\/\1>\s*$/;
 function typedText(record) {
-  const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.filter((part) => part?.type === 'text').map((part) => part.text).join('\n') : '');
+  const textOf = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.filter((part) => part?.type === 'text' && !PUT_BESIDE.test(part.text)).map((part) => part.text).join('\n') : '');
   if (record?.type === 'attachment') {
     const queued = record.attachment;
     if (queued?.type !== 'queued_command' || (queued.commandMode ?? 'prompt') !== 'prompt' || (queued.origin?.kind ?? 'human') !== 'human') return null;
     return textOf(queued.prompt);
   }
-  if (record?.type !== 'user' || record.isMeta || record.isCompactSummary || record.toolUseResult != null) return null;
+  if (record?.type !== 'user' || record.isMeta || record.isCompactSummary || record.toolUseResult != null || (record.origin?.kind ?? 'human') !== 'human') return null;
   const content = record.message?.content;
   if (Array.isArray(content) && content.some((part) => part?.type === 'tool_result')) return null;
   return textOf(content);
 }
 
-export function typedIn(log, root) {
-  const typed = [];
-  let elsewhere = 0;
-  let byProgram = 0;
+/**
+ * Each message a person typed, read from a Claude Code session's own record (its .jsonl), with the folder it was
+ * typed in: no tool's result, no summary the harness wrote. A command they typed counts with what they typed after it.
+ */
+export function* typedRows(log) {
   for (const row of String(log).split('\n')) {
     let record;
     try {
@@ -782,18 +779,25 @@ export function typedIn(log, root) {
     const heardAt = [record.attachment?.timestamp, record.timestamp].find((at) => !Number.isNaN(Date.parse(at)));
     if (text.trim() === '' || heardAt === undefined) continue;
     // A session a program started was given its requests by that program, whoever wrote them.
-    if (typeof record.entrypoint === 'string' && record.entrypoint.startsWith('sdk')) {
-      byProgram += 1;
-      continue;
-    }
-    if (!inFolder(root, record.cwd)) {
-      elsewhere += 1;
-      continue;
-    }
-    if (typed.at(-1)?.text === text) continue; // the record holds a typed command twice
-    typed.push({ text, heardAt, from: typeof record.sessionId === 'string' ? record.sessionId : null });
+    const byProgram = typeof record.entrypoint === 'string' && record.entrypoint.startsWith('sdk');
+    yield { text, heardAt, from: typeof record.sessionId === 'string' ? record.sessionId : null, cwd: record.cwd, byProgram };
   }
-  return { typed, elsewhere, byProgram };
+}
+
+/**
+ * What the owner typed where this work is, and nothing typed in another folder. A work that began before this folder
+ * had a ledger has the owner's words only in the session's record.
+ */
+export function typedIn(log, root) {
+  const typed = [];
+  let elsewhere = 0;
+  let programs = 0;
+  for (const { cwd, byProgram, ...said } of typedRows(log)) {
+    if (byProgram) programs += 1;
+    else if (!inFolder(root, cwd)) elsewhere += 1;
+    else if (typed.at(-1)?.text !== said.text) typed.push(said); // the record holds a typed command twice
+  }
+  return { typed, elsewhere, byProgram: programs };
 }
 
 function humanPromptText(record) {

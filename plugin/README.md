@@ -57,7 +57,7 @@ sz 는 이름을 불러야 시작한다("sz 로", `/sz:run`). 요청이 관련 �
 
 ## 꺼내 쓰는 도구
 
-거쳐야 하는 단계가 아니고, 일이 필요로 할 때 쓴다: 레퍼런스 창고(`sz-refs`), 영상 분석(`sz-film`), ChatGPT 구독으로 그림 만들기(`sz-image`), 도트 검사(`sz-pixel`), 키체인의 키 넘기기(`sz-keys`), 카카오·Google 로그인 중계(`sz-login`), 지난 대화에서 한 말 찾기(`sz-said`). 필요한 것과 한계는 [lifecycles/refs/tools.md](lifecycles/refs/tools.md)에, 부르는 법은 `--help` 에 있다. 플러그인이 켜진 모든 폴더에서, 세션이 시작할 때 훅(`tools`)이 이 쪽과 `~/.studio-zero/tools.md` 를 그대로 보여 준다. 새 대화에는 그 프로젝트의 지난 대화에서 친 말도 최근 8,000자까지 보여 준다: 이 컴퓨터에 남은 Claude Code 기록에서 읽고, 어디에도 보내거나 따로 저장하지 않는다.
+거쳐야 하는 단계가 아니고, 일이 필요로 할 때 쓴다: 레퍼런스 창고(`sz-refs`), 영상 분석(`sz-film`), ChatGPT 구독으로 그림 만들기(`sz-image`), 도트 검사(`sz-pixel`), 키체인의 키 넘기기(`sz-keys`), 카카오·Google 로그인 중계(`sz-login`), 지난 대화에서 한 말 찾기(`sz-said`). 필요한 것과 한계는 [lifecycles/refs/tools.md](lifecycles/refs/tools.md)에, 부르는 법은 `--help` 에 있다. 플러그인이 켜진 모든 폴더에서, 세션이 시작할 때 훅(`tools`)이 이 쪽과 `~/.studio-zero/tools.md` 를 그대로 보여 준다. 새 대화에는 그 프로젝트의 지난 대화에서 직접 친 말도 최근 8,000자까지 보여 준다. 이 컴퓨터에 남은 Claude Code 기록에서 읽어 그 대화의 모델에게 건네는 것이고, 환경 변수 `SZ_SAID=off` 로 끈다.
 
 ## 가드 (세션이 어떤 일을 하든 켜져 있는 훅 셋)
 
