@@ -756,6 +756,12 @@ function typedText(record) {
   return textOf(content);
 }
 
+// Where a person types to Claude Code. A session opened anywhere else was opened by a program, and a prompt a program
+// sent is the program's, whoever it serves. An editor may send what a person typed in the same way: such a row says
+// that a person is where it came from.
+export const TYPED_AT = new Set(['cli', 'claude-vscode', 'claude-desktop']);
+const isByProgram = ({ entrypoint, promptSource, origin, attachment }) => (origin ?? attachment?.origin)?.kind !== 'human' && (promptSource === 'sdk' || (entrypoint !== undefined && !TYPED_AT.has(entrypoint)));
+
 /**
  * Each message a person typed, read from a Claude Code session's own record (its .jsonl), with the folder it was
  * typed in: no tool's result, no summary the harness wrote. A command they typed counts with what they typed after it.
@@ -778,9 +784,7 @@ export function* typedRows(log) {
     } else if (NOT_THE_OWNER.test(text)) continue;
     const heardAt = [record.attachment?.timestamp, record.timestamp].find((at) => !Number.isNaN(Date.parse(at)));
     if (text.trim() === '' || heardAt === undefined) continue;
-    // A session a program started was given its requests by that program, whoever wrote them.
-    const byProgram = typeof record.entrypoint === 'string' && record.entrypoint.startsWith('sdk');
-    yield { text, heardAt, from: typeof record.sessionId === 'string' ? record.sessionId : null, cwd: record.cwd, byProgram };
+    yield { text, heardAt, from: typeof record.sessionId === 'string' ? record.sessionId : null, cwd: record.cwd, byProgram: isByProgram(record) };
   }
 }
 
