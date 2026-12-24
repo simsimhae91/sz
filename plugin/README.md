@@ -86,4 +86,4 @@ env 파일을 비우는 것은 사본에 대한 것이다. `node_modules` 안과
 
 ## Codex 에서
 
-작업 세션은 Codex(`codex -p sz`)에서도 쓸 수 있다. 0.177.4 에서 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop` 훅을 확인했다(2026-12-16). `sz:judge` 서브에이전트와 `sz heard` 는 Claude Code 에서만 된다.
+작업 세션은 Codex(`codex -p sz`)에서도 쓸 수 있다. 0.177.4 에서 `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop` 훅을 확인했다(2026-12-16). `sz:judge`, `sz:worker` 서브에이전트와 `sz heard` 는 Claude Code 에서만 된다.
